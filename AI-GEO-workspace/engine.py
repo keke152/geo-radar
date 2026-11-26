@@ -1,7 +1,7 @@
 import asyncio,hashlib,json,time,logging,re
 from datetime import datetime,timezone,timedelta
 import httpx
-from config import PLATFORMS,ROOT
+from config import PLATFORMS,ROOT,PLATFORM_BATCH_QUESTION_LIMIT,PLATFORM_SCHEDULE_QUESTION_LIMIT
 from storage import db,ident,now,get_meta,update_task
 from domain import make_prompt,analyze,brand_hint
 from browser_bridge import BrowserBridge,NeedsSetup
@@ -13,11 +13,14 @@ def day_window():
  local=datetime.now(CST);start=local.replace(hour=0,minute=0,second=0,microsecond=0).astimezone(timezone.utc)
  return start.isoformat(timespec='seconds'),(start+timedelta(days=1)).isoformat(timespec='seconds')
 
-def prepare_targeted_items(items,mode,conversation_mode='fresh'):
+def prepare_targeted_items(items,mode,conversation_mode='fresh',*,scheduled=False):
  """Validate explicit routes and snapshot server-built prompts, without writes."""
  if mode not in ('visibility','materials'):raise ValueError('任务模式无效')
  if conversation_mode not in ('fresh','continue'):raise ValueError('会话方式无效')
- if not isinstance(items,list) or not 1<=len(items)<=30:raise ValueError('每批请配置1至30条平台专属问题')
+ platform_limit=PLATFORM_SCHEDULE_QUESTION_LIMIT if scheduled else PLATFORM_BATCH_QUESTION_LIMIT
+ total_limit=platform_limit*len(PLATFORMS)
+ if not isinstance(items,list) or not 1<=len(items)<=total_limit:
+  raise ValueError(f'请配置1至{total_limit}条平台专属问题')
  catalog=json.loads((ROOT/'platform_strategy_catalog.json').read_text(encoding='utf-8'))
  strategies={row['id']:row for row in catalog['items']}
  profile=get_meta('profile');counts={};seen={};prepared=[]
@@ -33,7 +36,7 @@ def prepare_targeted_items(items,mode,conversation_mode='fresh'):
    if seen[normal]!=pid:raise ValueError('不同平台不能分发同一个问题，请按平台的资料线索分别改写后再创建')
    raise ValueError('同一平台存在重复问题，请合并后再创建')
   seen[normal]=pid;counts[pid]=counts.get(pid,0)+1
-  if counts[pid]>5:raise ValueError('每个平台每批最多5条问题')
+  if counts[pid]>platform_limit:raise ValueError(f'每个平台最多{platform_limit}条问题')
   if goal not in ('source_audit','discovery','brand_check'):raise ValueError('请选择资料渠道核查、自然发现或指名核对')
   hinted=brand_hint(text,profile)
   if goal=='discovery' and hinted:raise ValueError('自然发现问题不能包含本企业、品牌或官网，请改用行业或客户问题')
@@ -55,7 +58,7 @@ def prepare_targeted_items(items,mode,conversation_mode='fresh'):
 def create_targeted_batch(items,mode,request_key,conversation_mode='fresh',_schedule=None):
  """One task per reviewed platform/question row; never expand a cross product."""
  if not isinstance(request_key,str) or not 1<=len(request_key)<=160:raise ValueError('请求编号无效，请刷新后重试')
- rows=prepare_targeted_items(items,mode,conversation_mode)
+ rows=prepare_targeted_items(items,mode,conversation_mode,scheduled=_schedule is not None)
  signature=hashlib.sha256(json.dumps({'routing':'per_platform','items':[{k:r[k] for k in ('platform','text','goal')} for r in rows],
   'mode':mode,'conversation_mode':conversation_mode},ensure_ascii=False,sort_keys=True).encode()).hexdigest()
  with db() as c:

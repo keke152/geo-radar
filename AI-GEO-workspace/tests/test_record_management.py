@@ -1,4 +1,4 @@
-import io,json,unittest,zipfile
+import csv,io,json,unittest,zipfile
 from contextlib import contextmanager
 from datetime import datetime,timedelta,timezone
 from unittest.mock import patch,AsyncMock
@@ -134,6 +134,48 @@ class RecordManagementTests(unittest.TestCase):
   self.assertEqual(self.client.post('/api/records/delete-preview',json={}).status_code,403)
   self.assertEqual(self.post('/api/records/delete-preview',{'filters':{'platform':'unknown'}}).status_code,422)
   self.assertEqual(self.post('/api/records/delete',{'token':'invalid'}).status_code,422)
+ def test_records_created_time_matches_both_exports_and_current_filter_cleanup_preview(self):
+  first=self.task(platform='kimi',keyword='起始分钟第一秒',created_at='2026-11-24T16:00:00+00:00',sent_at='2026-11-25T16:00:00+00:00')
+  last=self.task(platform='kimi',keyword='结束分钟最后一秒',created_at='2026-11-25T00:00:59+08:00')
+  self.task(platform='kimi',keyword='午夜之前',created_at='2026-11-24T15:59:59+00:00')
+  self.task(platform='kimi',keyword='结束时间之后',created_at='2026-11-24T16:01:00Z',sent_at='2026-11-24T16:00:12+00:00')
+  self.task(platform='doubao',keyword='其他平台',created_at='2026-11-24T16:00:15+00:00')
+  self.task(platform='kimi',keyword='已归档',created_at='2026-11-24T16:00:30+00:00',deleted_at=now())
+  date_range={'start_at':'2026-11-25T00:00','end_at':'2026-11-25T00:00'}
+  filters={**date_range,'platform':'kimi'}
+  listed=[]
+  for page in (1,2):
+   response=self.client.get('/api/tasks',params={**filters,'page_size':1,'page':page})
+   self.assertEqual(response.status_code,200)
+   report=response.json()
+   self.assertEqual((report['total'],report['pages'],report['date_range']),(2,2,date_range))
+   listed.extend(report['items'])
+  self.assertCountEqual([row['id'] for row in listed],[first['id'],last['id']])
+  csv_response=self.client.get('/api/export/tasks.csv',params=filters)
+  self.assertEqual(csv_response.status_code,200)
+  self.assertEqual([row['keyword'] for row in csv.DictReader(io.StringIO(csv_response.content.decode('utf-8-sig')))],[row['keyword'] for row in listed])
+  excel=self.client.get('/api/export/tasks.xlsx',params=filters)
+  self.assertEqual(excel.status_code,200)
+  _,cells=self.cells(excel.content)
+  self.assertEqual([cells['D3'],cells['D4']],[row['id'] for row in listed])
+  self.assertNotIn('D5',cells)
+  preview=self.preview(filters=filters)
+  self.assertEqual((preview['matched'],preview['date_range']),(2,date_range))
+
+ def test_records_created_time_allows_one_bound_and_rejects_invalid_ranges(self):
+  before=self.task(created_at='2026-11-24T15:58:00+00:00')
+  after=self.task(created_at='2026-11-24T16:02:00+00:00')
+  for field,record in (('start_at',after),('end_at',before)):
+   report=self.client.get('/api/tasks',params={field:'2026-11-25T00:00'}).json()
+   self.assertEqual([row['id'] for row in report['items']],[record['id']])
+  invalid=({'start_at':'2026-02-30T00:00'},{'end_at':'2026-11-25T00:00Z'},
+           {'start_at':'2026-11-25T00:01','end_at':'2026-11-25T00:00'})
+  for params in invalid:
+   for path in ('/api/tasks','/api/export/tasks.csv','/api/export/tasks.xlsx'):
+    with self.subTest(params=params,path=path):
+     self.assertEqual(self.client.get(path,params=params).status_code,422)
+   self.assertEqual(self.post('/api/records/delete-preview',{'filters':params}).status_code,422)
+
  def test_xlsx_filter_matches_csv_and_keeps_all_selected_rows(self):
   a=self.task(platform='kimi');self.task(platform='doubao')
   _,cells=self.cells(self.client.get('/api/export/tasks.xlsx?platform=kimi').content)

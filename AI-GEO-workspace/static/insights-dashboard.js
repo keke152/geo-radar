@@ -4,14 +4,16 @@
  const tabs = [...root.querySelectorAll('[data-dashboard-metric]')];
  const platformChart = root.querySelector('#insights-platform-chart');
  const trendChart = root.querySelector('#insights-trend');
+ const trendTitle = root.querySelector('#insights-trend-title');
+ const trendCaption = root.querySelector('#insights-trend-caption');
  const coverage = root.querySelector('#insights-coverage');
  const message = root.querySelector('#insights-dashboard-status');
  const metricNote = root.querySelector('#dashboard-platform-note');
  const metrics = {
-  brand_mentions: {label:'提及品牌', color:'brand'},
-  company_mentions: {label:'提及企业', color:'company'},
-  official_links: {label:'官网链接', color:'links'},
-  samples: {label:'样本量', color:'samples'},
+  brand_mentions: {label:'提及品牌', color:'brand', query:'brand'},
+  company_mentions: {label:'提及企业', color:'company', query:'company'},
+  official_links: {label:'官网链接', color:'links', query:'link'},
+  samples: {label:'样本量', color:'samples', query:'samples'},
  };
  const reasons = {
   unreviewed:'未完成或未核对', empty_answer:'空回答', branded:'指名核对',
@@ -26,8 +28,12 @@
   const highest = Math.max(1, ...report.platforms.map(p => p.samples));
   const {label, color} = metrics[metric];
   metricNote.textContent = isCount
-   ? '柱长按当前平台中的最大样本量绘制，单位：条。'
-   : '各平台分母为该平台计入的回答数。点平台名可查看该平台。';
+   ? '柱长按样本量绘制。点数值查看对应提示词。'
+   : '各平台按计入的回答数计算占比。点数值查看对应提示词。';
+  if (!report.totals.samples && (window.InsightTools.hasFocusedHour() || report.hourly_trend?.length === 1)){
+   platformChart.innerHTML = '<p class="dashboard-platform-empty">这个时段各平台均无计入样本。</p>';
+   return;
+  }
   platformChart.innerHTML = report.platforms.map(p => {
    const name = esc(p.name), id = esc(p.id);
    const platform = report.filters.platform === 'all'
@@ -35,12 +41,17 @@
     : `<span class="dashboard-platform-name">${name}</span>`;
    const value = p[metric];
    const max = isCount ? highest : p.samples;
-   const score = isCount ? `${format.format(value)} 条` : `${percent(value, max)}`;
+   const score = isCount ? `${format.format(value)} 条` : percent(value, max);
+   const summary = `<b>${score}</b>${isCount ? '' : `<small>${value} / ${max} 条</small>`}`;
+   const details = value > 0
+    ? `<button class="dashboard-platform-value dashboard-prompt-trigger" type="button" data-dashboard-prompts="${id}"
+       aria-label="查看提示词 · ${label} · ${name} · ${score}">${summary}</button>`
+    : `<div class="dashboard-platform-value">${summary}</div>`;
    return `<div class="dashboard-platform-row" data-dashboard-platform="${id}">
     ${platform}
     ${p.samples ? `<div class="dashboard-bar" role="progressbar" aria-label="${name} · ${label}" aria-valuenow="${value}" aria-valuemin="0" aria-valuemax="${max}" aria-valuetext="${isCount ? score : value + ' / ' + max + ' 条 · ' + score}">
      <span class="dashboard-bar-fill dashboard-series-${color}" style="width:${value / max * 100}%"></span></div>
-     <div class="dashboard-platform-value"><b>${score}</b>${isCount ? '' : `<small>${value} / ${max} 条</small>`}</div>`
+     ${details}`
      : '<div class="dashboard-bar no-sample" aria-hidden="true"></div><div class="dashboard-platform-value no-sample-label">暂无样本</div>'}
    </div>`;
   }).join('');
@@ -78,6 +89,12 @@
    filter.dispatchEvent(new Event('change', {bubbles:true}));
    filter.focus({preventScroll:true});
   }
+  const prompt = event.target.closest('[data-dashboard-prompts]');
+  if (prompt && report){
+   const selected = report.platforms.find(p => p.id === prompt.dataset.dashboardPrompts);
+   const {query,label} = metrics[metric];
+   window.InsightTools.openPrompts(prompt,selected,query,label,report.filters);
+  }
  });
 
  window.InsightsDashboard = {
@@ -89,9 +106,18 @@
   },
   render(next, key){
    if (key !== activeKey) return;
-   const state = JSON.stringify([next.filters,next.totals.samples,next.trend,next.platforms,next.task_count,next.excluded]);
+   const state = JSON.stringify([next.filters,next.totals.samples,next.trend,next.hourly_trend,next.platforms,next.task_count,next.excluded]);
    if (state !== fingerprint){
-    const selected = key === renderedKey ? trendChart.querySelector('[data-dashboard-day]')?.getAttribute('aria-valuetext') : null;
+    const sameRange = key === renderedKey;
+    const selected = sameRange ? trendChart.querySelector('[data-dashboard-day-detail] time')?.dateTime : null;
+    const singleDay = next.filters.start_date === next.filters.end_date;
+    const focused = singleDay && (window.InsightTools.hasFocusedHour() || next.hourly_trend?.length === 1);
+    trendTitle.textContent = focused ? '时段统计' : singleDay ? '分时回答趋势' : '每日回答趋势';
+    trendCaption.textContent = focused
+     ? `${next.filters.start_date} · ${next.filters.start_at.slice(11,16)}–${next.filters.end_at.slice(11,16)} · 北京时间`
+     : singleDay
+      ? `${next.filters.start_date} · 北京时间。点击柱状图可筛选整页。`
+     : '按日查看计入样本和各类提及，单位：条回答。';
     report = next;
     window.renderVisibilityTrend(trendChart, next, selected);
     drawPlatforms();

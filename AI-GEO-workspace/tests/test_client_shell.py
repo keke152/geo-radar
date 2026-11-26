@@ -13,10 +13,10 @@ class ClientShellTests(unittest.TestCase):
   with db() as c:
    for table in ('tasks','batches','schedules','documents','keywords','meta'):c.execute('DELETE FROM '+table)
   init()
- def task(self,status='completed',platform='kimi'):
+ def task(self,status='completed',platform='kimi',*,created_at=None,keyword='fixture'):
   key=ident()
   with db() as c:c.execute('INSERT INTO tasks(id,batch_id,platform,channel,mode,keyword,prompt,status,answer,reviewed,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
-   (key,'fixture',platform,'web','visibility','fixture','fixture',status,'fixture',int(status=='completed'),now(),now()))
+   (key,'fixture',platform,'web','visibility',keyword,'fixture',status,'fixture',int(status=='completed'),created_at or now(),now()))
   return key
  def test_html_and_static_scripts_are_never_cached(self):
   for url in ('/','/static/client.js','/static/client.css','/api/bootstrap'):
@@ -25,6 +25,7 @@ class ClientShellTests(unittest.TestCase):
   body=self.client.get('/').text
   self.assertEqual(body.count('id="batch-form"'),1);self.assertEqual(body.count('id="task-composer"'),1)
   self.assertIn(f'data-ui-version="{VERSION}"',body);self.assertIn('client-menu-toggle',body)
+  self.assertIn('id="client-task-platform"',body)
   self.assertIn(f'<title>{APP_NAME}</title>',body)
   self.assertIn('<b>GEO Radar</b><small>品牌雷达</small>',body)
   self.assertNotIn('让品牌，被准确看见。',body)
@@ -42,10 +43,44 @@ class ClientShellTests(unittest.TestCase):
   response=self.client.get('/api/tasks?group=attention&page=2&page_size=15').json()
   self.assertEqual(response['total'],19);self.assertEqual(response['pages'],2);self.assertEqual(len(response['items']),4)
   self.assertTrue(all(x['status']=='waiting_setup' for x in response['items']))
- def test_group_and_text_filter_are_combined(self):
-  self.task('completed');self.task('running')
-  data=self.client.get('/api/tasks?group=running&q=fixture').json()
-  self.assertEqual(data['total'],1);self.assertEqual(data['items'][0]['status'],'running')
+ def test_group_text_and_platform_filters_are_combined(self):
+  self.task('completed');self.task('running','qwen')
+  matching=self.task('running')
+  data=self.client.get('/api/tasks?group=running&q=fixture&platform=kimi').json()
+  self.assertEqual(data['total'],1);self.assertEqual(data['items'][0]['id'],matching)
+ def test_overview_group_counts_share_creation_time_text_and_platform_filters(self):
+  end='2026-11-24T16:59:59+00:00'
+  visible=self.task('completed',created_at=end)
+  self.task('completed',created_at='2026-11-24T16:00:00+00:00')
+  self.task('queued',created_at=end)
+  self.task('waiting_setup',created_at=end)
+  self.task('cancelled',created_at=end)
+  self.task('completed','qwen',created_at=end)
+  self.task('completed',created_at=end,keyword='outside search')
+  self.task('queued',created_at='2026-11-24T15:59:59+00:00')
+  self.task('failed',created_at='2026-11-24T17:00:00+00:00')
+  deleted=self.task('running',created_at=end)
+  with db() as c:c.execute('UPDATE tasks SET deleted_at=? WHERE id=?',(now(),deleted))
+  date_range={'start_at':'2026-11-25T00:00','end_at':'2026-11-25T00:59'}
+  response=self.client.get('/api/tasks',params={
+   **date_range,'platform':'kimi','q':'fixture','group':'completed','page_size':1,'include_group_counts':'true',
+  })
+  self.assertEqual(response.status_code,200)
+  result=response.json()
+  self.assertEqual(result['group_counts'],{'all':5,'running':1,'attention':1,'completed':2})
+  self.assertEqual(result['date_range'],date_range)
+  self.assertEqual((result['total'],result['pages']),(2,2))
+  self.assertEqual([item['id'] for item in result['items']],[visible])
+ def test_overview_group_counts_allow_empty_range_without_changing_default_response(self):
+  self.task('completed',created_at='2026-11-24T01:45:00+00:00')
+  self.assertNotIn('group_counts',self.client.get('/api/tasks').json())
+  response=self.client.get('/api/tasks',params={
+   'start_at':'2026-11-25T00:00','page':15,'group':'running','include_group_counts':'1',
+  })
+  self.assertEqual(response.status_code,200)
+  result=response.json()
+  self.assertEqual(result['group_counts'],dict.fromkeys(('all','running','attention','completed'),0))
+  self.assertEqual((result['items'],result['total'],result['page'],result['pages']),([],0,1,1))
  def test_invalid_group_is_rejected_and_retired_platform_not_exposed(self):
   self.assertEqual(self.client.get('/api/tasks?group=invalid').status_code,422)
   self.task('completed','chatgpt');self.assertEqual(self.client.get('/api/tasks?group=completed').json()['total'],0)

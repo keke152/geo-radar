@@ -1,0 +1,135 @@
+#results .record-time-filters input[aria-invalid=true] {
+  border-color: #ffb2c5;
+}
+
+#results .records-actions a[aria-disabled=true] {
+  opacity: .48;
+  cursor: not-allowed;
+}
+
+/* Keep primary filters and the result count in reach on narrow workspaces. */
+#results .records-panel {
+  container: records-panel / inline-size;
+}
+
+#results .record-filters,
+#results .record-time-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+  padding: 14px 20px 10px;
+}
+
+#results .record-time-filters {
+  grid-template-columns: repeat(2, minmax(0, 1.45fr)) repeat(2, minmax(0, 1fr));
+  padding: 5px 20px 8px;
+}
+
+#results :is(.record-filters, .record-time-filters) label {
+  display: grid;
+  min-width: 0;
+  max-width: none;
+  align-content: start;
+  gap: 5px;
+  margin: 0;
+}
+
+#results :is(.record-filters, .record-time-filters) :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+
+#results :is(.records-filter-bar, .records-date-help, .records-list-head) {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 10px;
+  padding: 9px 20px;
+}
+
+#results .records-filter-bar {
+  padding-top: 0;
+}
+
+.records-date-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.records-date-presets button[aria-pressed=true] {
+  border-color: #6585ad;
+  background: var(--workspace-selection);
+  color: var(--space-accent);
+}
+
+#results .records-advanced {
+  border: solid var(--workspace-rule);
+  border-width: 1px 0 0;
+}
+
+#results .records-advanced summary {
+  width: fit-content;
+  margin: 0 20px;
+  padding-block: 9px;
+  color: var(--space-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+#records-advanced-active {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--workspace-selection);
+  color: var(--space-accent);
+}
+
+#results .records-date-help {
+  padding-top: 0;
+}
+
+#results :is(.records-date-help, .pagination) small {
+  color: var(--space-muted);
+  font-size: 11px;
+}
+
+#results .records-list-head {
+  border-top: 1px solid var(--workspace-rule);
+  color: var(--space-muted);
+  font-size: 12px;
+}
+
+#results .records-list-head .records-feedback {
+  padding: 0;
+  margin: 0;
+  min-height: 0;
+}
+
+#results .records-list-head :empty {
+  display: none;
+}
+
+@container records-panel (max-width: 600px) {
+  #results .record-filters,
+  #results .record-time-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding-inline: 12px;
+  }
+
+  #results .record-time-filters label:nth-child(-n+2),
+  #results .record-filters label:first-child {
+    grid-column: 1 / -1;
+  }
+
+  #results .records-advanced summary {
+    margin-inline: 12px;
+  }
+
+  #results :is(.records-filter-bar, .records-list-head, .records-date-help, .pagination) {
+    padding-inline: 12px;
+  }
+}

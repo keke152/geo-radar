@@ -204,6 +204,73 @@ class PlatformPlanningTests(unittest.TestCase):
         self.assertTrue(all(row['goal'] == 'discovery' for row in result['items']))
         self.assertEqual(self.client.put('/api/keyword-plan', headers=HEADERS, json={**settings, 'platforms': ['bad']}).status_code, 422)
 
+    def test_schedule_preview_supports_thirty_on_one_platform(self):
+        for goal in ('source_audit', 'discovery', 'brand_check'):
+            with self.subTest(goal=goal):
+                response = self.post('/api/platform-schedules/preview',
+                                     self.plan(platforms=['yuanbao'], goal=goal, count_per_platform=30))
+                self.assertEqual(response.status_code, 200, response.text)
+                data = response.json()
+                self.assertEqual(data['count'], 30)
+                self.assertEqual(Counter(row['platform'] for row in data['items']), {'yuanbao': 30})
+                self.assertEqual(len({planner.normalize(row['text']) for row in data['items']}), 30)
+                self.assertTrue(all(row['goal'] == goal and row['prompt'] for row in data['items']))
+        self.assertEqual(records('tasks'), [])
+        self.assertEqual(planner.list_schedules()['items'], [])
+
+    def test_schedule_upper_bound_and_regular_batch_limits_are_enforced(self):
+        self.assertEqual(self.post('/api/platform-schedules/preview',
+                                   self.plan(platforms=['yuanbao'], count_per_platform=31)).status_code, 422)
+        items = [self.item(text=f'调研问题 {index}') for index in range(31)]
+        self.assertEqual(self.post('/api/platform-schedules', {'time': '09:00', 'items': items}).status_code, 422)
+        for endpoint in ('/api/platform-plans/preview', '/api/platform-keywords/generate'):
+            self.assertEqual(self.post(endpoint, self.plan(platforms=['yuanbao'], count_per_platform=6)).status_code, 422)
+        self.assertEqual(self.post('/api/platform-batches',
+                                   {'items': items[:6], 'request_key': ident()}).status_code, 422)
+        self.assertEqual(planner.list_schedules()['items'], [])
+        self.assertEqual(records('tasks'), [])
+
+    def test_full_schedule_saves_and_queues_180_exact_routes_once_within_quota(self):
+        preview = self.post('/api/platform-schedules/preview', self.plan(count_per_platform=30))
+        self.assertEqual(preview.status_code, 200, preview.text)
+        data = preview.json()
+        items = [{key: row[key] for key in planner.ITEM_FIELDS} for row in data['items']]
+        self.assertEqual(data['count'], 180)
+        self.assertEqual(Counter(row['platform'] for row in items), {pid: 30 for pid in PLATFORMS})
+        self.assertEqual(len({planner.normalize(row['text']) for row in items}), 180)
+
+        saved = self.post('/api/platform-schedules', {'time': '09:00', 'items': items})
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.assertFalse(saved.json()['enabled'])
+        snapshot = planner.list_schedules()['items'][0]
+        self.assertEqual(snapshot['items'], items)
+        self.assertEqual(records('tasks'), [])
+
+        current = datetime.now(planner.CST).replace(hour=9, minute=0, second=0, microsecond=0)
+        self.assertEqual(planner.due_schedules(current), [])
+        enabled = self.client.put('/api/platform-schedules/' + saved.json()['id'],
+                                  headers=HEADERS, json={'enabled': True})
+        self.assertEqual(enabled.status_code, 200, enabled.text)
+        runner = engine.Runner()
+        with patch.object(engine, 'datetime') as clock, patch.object(runner.browser, 'send') as send:
+            clock.now.return_value = current
+            set_meta('settings', {**DEFAULT_SETTINGS, 'daily_limit': 179})
+            asyncio.run(runner.schedule_tick())
+            self.assertEqual(records('tasks'), [])
+            self.assertEqual(planner.list_schedules()['items'][0]['last_day'], '')
+
+            set_meta('settings', {**DEFAULT_SETTINGS, 'daily_limit': 180})
+            asyncio.run(runner.schedule_tick())
+            asyncio.run(runner.schedule_tick())
+            send.assert_not_called()
+        tasks = records('tasks')
+        self.assertEqual(Counter((row['platform'], row['keyword']) for row in tasks),
+                         Counter((row['platform'], row['text']) for row in items))
+        self.assertEqual({row['status'] for row in tasks}, {'queued'})
+        self.assertEqual(planner.list_schedules()['items'][0]['last_day'], current.date().isoformat())
+        with db() as c:
+            self.assertEqual(c.execute('SELECT count(*) FROM batches').fetchone()[0], 1)
+
     def test_schedules_store_immutable_routes_default_disabled_and_claim_once(self):
         original = self.item(text='公众号中的产品介绍原文如何核查')
         result = self.post('/api/platform-schedules', {'time': '09:00', 'items': [original, self.item('kimi')]})

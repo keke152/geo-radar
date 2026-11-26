@@ -1,5 +1,6 @@
 """Shared record filters and quota information for UI and exports."""
 import json
+import re
 from datetime import datetime
 from config import PLATFORMS
 from engine import day_window, CST
@@ -12,7 +13,18 @@ TASK_GROUPS={'all':(), 'running':('queued','running'),
              'completed':('completed',)}
 
 
-def task_filter(q='', status='', platform='', channel='', mode='',group='all'):
+def _record_minute(value):
+    if not value:
+        return None
+    try:
+        if not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}', value):
+            raise ValueError
+        return datetime.fromisoformat(value).replace(tzinfo=CST)
+    except ValueError as exc:
+        raise ValueError('创建时间请使用 YYYY-MM-DDTHH:MM 格式（北京时间）') from exc
+
+
+def task_filter(q='', status='', platform='', channel='', mode='', group='all', *, start_at=None, end_at=None):
     if group not in TASK_GROUPS:raise ValueError('任务分组无效')
     if status and status not in STATUSES:
         raise ValueError('任务状态无效')
@@ -34,13 +46,41 @@ def task_filter(q='', status='', platform='', channel='', mode='',group='all'):
         term = q.strip().replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
         parts.append("keyword LIKE ? ESCAPE '\\'")
         args.append('%' + term + '%')
+    start, end = _record_minute(start_at), _record_minute(end_at)
+    if start and end and start > end:
+        raise ValueError('创建时间的起始时间不能晚于结束时间')
+    if start:
+        parts.append('julianday(created_at)>=julianday(?)')
+        args.append(start.isoformat())
+    if end:
+        parts.append("julianday(created_at)<julianday(?, '+1 minute')")
+        args.append(end.isoformat())
     return (' WHERE ' + ' AND '.join(parts)) if parts else '', args
 
 
-def query_tasks(q='', status='', platform='', channel='', mode='', page=1, page_size=20, export=False,group='all'):
-    where, args = task_filter(q, status, platform, channel, mode,group)
+def query_tasks(q='', status='', platform='', channel='', mode='', page=1, page_size=20, export=False, group='all', *,
+                start_at=None, end_at=None, include_group_counts=False):
+    where, args = task_filter(q, status, platform, channel, mode, group, start_at=start_at, end_at=end_at)
+    group_counts = None
     with db() as c:
-        total = c.execute('SELECT count(*) FROM tasks' + where, args).fetchone()[0]
+        if include_group_counts and not export:
+            # Count and read rows in one snapshot while task statuses can change.
+            c.execute('BEGIN')
+            common_where, common_args = where, args
+            if group != 'all':
+                common_where, common_args = task_filter(
+                    q, status, platform, channel, mode, start_at=start_at, end_at=end_at,
+                )
+            by_status = dict(c.execute(
+                'SELECT status, count(*) FROM tasks' + common_where + ' GROUP BY status', common_args,
+            ).fetchall())
+            group_counts = {
+                name: sum(by_status.get(state, 0) for state in states) if states else sum(by_status.values())
+                for name, states in TASK_GROUPS.items()
+            }
+            total = group_counts[group]
+        else:
+            total = c.execute('SELECT count(*) FROM tasks' + where, args).fetchone()[0]
         pages = max(1, (total + page_size - 1) // page_size)
         current = min(page, pages)
         sql = 'SELECT * FROM tasks' + where + ' ORDER BY created_at DESC,rowid DESC'
@@ -54,7 +94,11 @@ def query_tasks(q='', status='', platform='', channel='', mode='', page=1, page_
     for row in rows:
         items.append({**{k: v for k, v in row.items() if k not in ('prompt', 'answer')},
                       'answer_preview': row['answer'][:120], 'metrics': json.loads(row['metrics'])})
-    return {'items': items, 'total': total, 'page': current, 'pages': pages, 'page_size': page_size}
+    result = {'items': items, 'total': total, 'page': current, 'pages': pages, 'page_size': page_size,
+              'date_range': {'start_at': start_at or None, 'end_at': end_at or None}}
+    if group_counts is not None:
+        result['group_counts'] = group_counts
+    return result
 
 
 def daily_budget():

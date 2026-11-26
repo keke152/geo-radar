@@ -25,5 +25,5 @@ Original JPEG:
 https://assets.science.nasa.gov/content/dam/science/esd/eo/content-feature/bluemarble/images/cloud_combined_2048.jpg
 Rendered by converting source brightness into cloud opacity over the day map.
 
-City lights, links and platform satellites are illustrative client
-visual effects and are not measured observations or actual transmissions.
+The globe-preview.webp fallback projects these same two credited assets
+onto a sphere at the homepage's initial viewing angle.

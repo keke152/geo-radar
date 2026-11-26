@@ -10,7 +10,7 @@ import json
 import re
 from datetime import date, datetime, timedelta, timezone
 
-from config import PLATFORMS, ROOT
+from config import PLATFORMS, ROOT, PLATFORM_BATCH_QUESTION_LIMIT, PLATFORM_SCHEDULE_QUESTION_LIMIT
 from domain import brand_hint
 from storage import db, get_meta, ident, now, records
 
@@ -28,6 +28,49 @@ DAILY_TOPICS = (
     '供应商准入材料', '合作终止与剩余库存处理', '客服资料与产品说明的一致性',
     '独立来源与企业自述的区分', '公开信息中的时间与适用范围', '试运营后的合作复盘',
 )
+
+
+# Longer schedules keep the curated questions first, then cover distinct
+# verification angles using each platform's established research focus.
+SCHEDULE_ANGLES = (
+    '适用范围', '关键术语的含义', '实际使用条件', '适合关注的人群', '使用限制',
+    '产品或服务规格', '成分或构成', '价格和额外费用', '选择依据', '不同方案的取舍',
+    '常见误解', '购买前需要确认的事项', '真实使用体验', '质量证明', '独立评价',
+    '企业主体与责任', '授权范围', '交付条件', '售后与退换', '信息来源',
+    '材料的发布时间', '新旧说明之间的差异', '宣传表述的证据', '例外与风险', '仍待证实的信息',
+)
+SCHEDULE_TEMPLATES = {
+    'doubao': {
+        'source_audit': '围绕「{topic}」，消费者看到涉及{angle}的说明后，如何查到原始介绍并确认是谁发布的？',
+        'discovery': '普通消费者了解「{topic}」时，怎样判断{angle}？请结合日常选择场景给出具体检查项。',
+        'brand_check': '「{brand}」与「{topic}」相关的消费者说明里，关于{angle}有哪些可以核对的内容？',
+    },
+    'deepseek': {
+        'source_audit': '核查「{topic}」的{angle}时，有哪些独立证据可以与企业公开说明交叉印证？请写明证据局限。',
+        'discovery': '比较「{topic}」相关选项的{angle}时，哪些结论有证据支撑？请区分事实、推断和缺失信息。',
+        'brand_check': '围绕「{brand}」及「{topic}」的{angle}，公开材料中哪些说法相互印证，哪些仍缺证据？',
+    },
+    'kimi': {
+        'source_audit': '研读「{topic}」公开资料中的{angle}，可从哪些原文段落核对具体说法？请注明文件和段落位置。',
+        'discovery': '整理一份有关「{topic}」的研读提纲，关于{angle}需要记录哪些信息，遇到信息缺失怎样标记？',
+        'brand_check': '从「{brand}」与「{topic}」有关的公开资料中提取{angle}的可核实表述，按材料及时间列出。',
+    },
+    'qwen': {
+        'source_audit': '在核对「{topic}」的公开商品或服务说明时，{angle}应在哪些具体条目确认？请给出可核验线索。',
+        'discovery': '为「{topic}」做选品对比时，怎样把{angle}转成可比较的指标？请列出需要补齐的信息。',
+        'brand_check': '核对「{brand}」关于「{topic}」的产品或服务披露时，{angle}有哪些明确字段和需要追问的地方？',
+    },
+    'yuanbao': {
+        'source_audit': '在微信生态及其他公开渠道核查「{topic}」的{angle}，如何区分发布原文、转载和无法核实的说法？',
+        'discovery': '如果要向合作方解释「{topic}」的{angle}，哪些信息适合做简明说明，哪些需要对方进一步确认？',
+        'brand_check': '「{brand}」对外提供的「{topic}」介绍和沟通资料中，关于{angle}的说明能否相互对应？',
+    },
+    'zhihu': {
+        'source_audit': '对照公开问答中关于「{topic}」的{angle}讨论，哪些是回答者经验，哪些有可查的原始依据？',
+        'discovery': '在讨论「{topic}」的{angle}时，有哪些容易混淆的观点？请说明各自的判断依据和适用边界。',
+        'brand_check': '公开问答中涉及「{brand}」与「{topic}」的{angle}说法，哪些可被原始资料验证，哪些属于个人判断？',
+    },
+}
 
 
 def normalize(text):
@@ -110,12 +153,13 @@ def _no_broadcast(items):
         by_text[key] = item['platform']
 
 
-def _draft_items(topic, platforms, goal, count_per_platform):
+def _draft_items(topic, platforms, goal, count_per_platform, *, scheduled=False):
     topic = _text(topic, '选题', 160)
     platforms = _platforms(platforms)
     goal = _goal(goal)
-    if not isinstance(count_per_platform, int) or isinstance(count_per_platform, bool) or not 1 <= count_per_platform <= 5:
-        raise ValueError('每个平台请选择 1 至 5 个问题')
+    limit = PLATFORM_SCHEDULE_QUESTION_LIMIT if scheduled else PLATFORM_BATCH_QUESTION_LIMIT
+    if not isinstance(count_per_platform, int) or isinstance(count_per_platform, bool) or not 1 <= count_per_platform <= limit:
+        raise ValueError(f'每个平台请选择 1 至 {limit} 个问题')
     profile = get_meta('profile')
     if goal == 'discovery' and brand_hint(topic, profile):
         raise ValueError('自然发现选题不能带企业、品牌或官网提示，请改选品牌信息核对')
@@ -126,6 +170,9 @@ def _draft_items(topic, platforms, goal, count_per_platform):
     for pid in platforms:
         strategy = mapping[pid]
         templates = strategy.get('templates', {}).get(goal, [])
+        if scheduled and len(templates) < count_per_platform:
+            extension = SCHEDULE_TEMPLATES[pid][goal]
+            templates = [*templates, *(extension.replace('{angle}', angle) for angle in SCHEDULE_ANGLES)]
         if len(templates) < count_per_platform:
             raise ValueError(f'{PLATFORMS[pid]["name"]}的有效选题不足，请减少数量')
         for template in templates[:count_per_platform]:
@@ -140,12 +187,12 @@ def _draft_items(topic, platforms, goal, count_per_platform):
     return topic, items
 
 
-def preview_plan(topic, platforms, goal='source_audit', count_per_platform=1):
-    topic, items = _draft_items(topic, platforms, goal, count_per_platform)
+def preview_plan(topic, platforms, goal='source_audit', count_per_platform=1, *, scheduled=False):
+    topic, items = _draft_items(topic, platforms, goal, count_per_platform, scheduled=scheduled)
     # Engine owns final prompt construction/validation. Import locally to keep
     # schedule integration independent of module import order.
     from engine import prepare_targeted_items
-    prepared = prepare_targeted_items(items, 'visibility', 'fresh')
+    prepared = prepare_targeted_items(items, 'visibility', 'fresh', scheduled=scheduled)
     return {'topic': topic, 'goal': goal, 'items': [{key: item[key] for key in (*ITEM_FIELDS, 'prompt')} for item in prepared],
             'count': len(items), 'routing': 'per_platform',
             'note': '本地草案，尚未保存或发送。每个平台使用独立问题；来源核验不计入自然发现率。'}
@@ -300,7 +347,7 @@ def save_schedule(time, items, mode='visibility', conversation_mode='fresh', ena
     if not isinstance(time, str) or not TIME_PATTERN.fullmatch(time):
         raise ValueError('计划时间须为 00:00 至 23:59')
     from engine import prepare_targeted_items
-    prepared = prepare_targeted_items(items, mode, conversation_mode)
+    prepared = prepare_targeted_items(items, mode, conversation_mode, scheduled=True)
     snapshot = [{key: item[key] for key in ITEM_FIELDS} for item in prepared]
     sid, timestamp = ident(), now()
     with db() as c:

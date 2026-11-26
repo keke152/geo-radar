@@ -72,10 +72,34 @@ function renderQueueStatus(){
   else if(q.queued)message=`后台正在调度，共${q.queued}条待执行任务。`;
   else message=`当前没有待执行任务；${q.waiting_setup}条旧任务尚未继续，请查看各条提示后继续。`;
  }
- box.innerHTML=`<span>${esc(message)}</span><a class="text-link" href="#platforms">连接平台 →</a>`;
+ box.innerHTML=`<span><b>实时队列</b> · ${esc(message)}</span><a class="text-link" href="#platforms">连接平台 →</a>`;
  box.classList.toggle('queue-warning',Boolean(q?.error||['error','not_started','paused'].includes(q?.state)));
 }
-function taskTable(tasks){if(!tasks.length)return '<div class="empty"><b>从连接第一个平台开始</b><p>打开专用Edge → 本人登录 → 标定控件并保存 → 创建任务</p><a class="btn primary" href="#platforms">连接平台 →</a></div>';return `<div class="table-wrap"><table class="task-table"><thead><tr><th>平台 / 通道</th><th>关键词 / 模式</th><th>状态</th><th>创建时间</th><th>操作</th></tr></thead><tbody>${tasks.map(t=>{const p=data.platforms.find(p=>p.id===t.platform);return `<tr><td>${esc(p?.name||t.platform)}<small>${channelLabel(t.channel)}</small></td><td><div class="keyword">${esc(t.keyword)}</div><small>${t.mode==='visibility'?'搜索检查':'资料研读'}${t.metrics.brand_hint?' · 带品牌提示':''}${t.metrics.conversation_mode==='continue'?' · 连续会话（独立统计排除）':''}</small></td><td><span class="pill ${t.status==='completed'?'green':['failed','uncertain','interrupted'].includes(t.status)?'red':'amber'}">${esc(taskStatusLabel(t))}</span><small>${esc(t.status==='completed'?'完整回答已保存':taskWaitDescription(t)||t.note.slice(0,70))}</small></td><td>${new Date(t.created_at).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})}</td><td><div class="row-actions"><button class="btn small" data-task="${t.id}">查看</button>${t.status==='waiting_setup'?`<button class="btn small" data-resume-task="${t.id}">继续此任务</button>`:''}</div></td></tr>`;}).join('')}</tbody></table></div>`;}
+function taskTable(tasks,{timeZone='Asia/Shanghai'}={}){
+ if(!tasks.length)return '<div class="empty"><b>从连接第一个平台开始</b><p>打开专用Edge → 本人登录 → 标定控件并保存 → 创建任务</p><a class="btn primary" href="#platforms">连接平台 →</a></div>';
+ const rows=tasks.map(task=>{
+  const platform=data.platforms.find(item=>item.id===task.platform);
+  const mode=task.mode==='visibility'?'搜索检查':'资料研读';
+  const brandHint=task.metrics.brand_hint?' · 带品牌提示':'';
+  const continuation=task.metrics.conversation_mode==='continue'?' · 连续会话（独立统计排除）':'';
+  const tone=task.status==='completed'?'green':['failed','uncertain','interrupted'].includes(task.status)?'red':'amber';
+  const statusNote=task.status==='completed'?'完整回答已保存':taskWaitDescription(task)||task.note.slice(0,70);
+  const created=new Date(task.created_at).toLocaleString('zh-CN',{timeZone,month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});
+  const resume=task.status==='waiting_setup'?`<button type="button" class="btn small" data-resume-task="${esc(task.id)}">继续此任务</button>`:'';
+  return `<tr role="row">
+   <td role="cell">${esc(platform?.name||task.platform)}<small>${channelLabel(task.channel)}</small></td>
+   <td role="cell"><div class="keyword">${esc(task.keyword)}</div><small>${mode}${brandHint}${continuation}</small></td>
+   <td role="cell"><span class="pill ${tone}">${esc(taskStatusLabel(task))}</span><small>${esc(statusNote)}</small></td>
+   <td role="cell"><time datetime="${esc(task.created_at)}">${created}</time></td>
+   <td role="cell"><div class="row-actions"><button type="button" class="btn small" data-task="${esc(task.id)}">查看</button>${resume}</div></td>
+  </tr>`;
+ }).join('');
+ const headings=['平台','问题','状态','创建时间','操作'];
+ return `<div class="table-wrap"><table class="task-table workbench-task-table" role="table" aria-label="任务记录">
+  <thead role="rowgroup"><tr role="row">${headings.map(heading=>`<th role="columnheader" scope="col">${heading}</th>`).join('')}</tr></thead>
+  <tbody role="rowgroup">${rows}</tbody>
+ </table></div>`;
+}
 function renderTasks(){renderQueueStatus();if(window.refreshClientTasks)window.refreshClientTasks();else $('#recent-tasks').innerHTML=taskTable(data.tasks.slice(0,5));if(window.refreshTaskRecords)window.refreshTaskRecords();else{const filter=$('#task-filter').value;$('#task-list').innerHTML=taskTable(data.tasks.filter(t=>!filter||t.status===filter));}}
 function render(){
  $('#web-samples').textContent=data.metrics.web.samples;$('#web-mentions').textContent=data.metrics.web.samples?data.metrics.web.brand_mentions+' / '+data.metrics.web.samples:'—';$('#api-samples').textContent=data.metrics.api.samples;$('#pending-count').textContent=data.tasks.filter(t=>['queued','waiting_setup'].includes(t.status)).length;
@@ -270,19 +294,41 @@ async function openConnection(pid){
  }
 }
 
-async function taskModal(tid){const requestId=++taskModalRequest,previousRevision=modalRevision;pendingTaskModal=requestId;let t;try{t=await api('/api/tasks/'+tid);}catch(e){if(pendingTaskModal===requestId)pendingTaskModal=null;throw e;}if(requestId!==taskModalRequest||previousRevision!==modalRevision){if(pendingTaskModal===requestId)pendingTaskModal=null;return;}showModal((data.platforms.find(p=>p.id===t.platform)?.name||t.platform)+' · 任务记录',`<p><b>${esc(taskStatusLabel(t))}</b> · ${channelLabel(t.channel)} · ${t.mode==='visibility'?'搜索检查':'资料研读'}</p><p>${esc(taskWaitDescription(t)||t.note)}</p>${t.status==='waiting_setup'&&taskWaitDescription(t)?`<details><summary>上次阻塞原因（历史记录）</summary><p>${esc(t.note)}</p></details>`:''}<details><summary>查看实际发送的提示词快照</summary><pre class="prompt-box">${esc(t.prompt)}</pre></details><label class="field-label">平台回答<textarea id="task-answer" rows="10" maxlength="100000" aria-describedby="task-answer-feedback" placeholder="先自动采集回答，或从原对话粘贴完整回答">${esc(t.answer)}</textarea></label><p id="task-answer-feedback" class="record-answer-feedback" role="status" aria-live="polite"></p>${t.screenshot?`<a class="screenshot-link" href="/api/screenshots/${t.screenshot}" target="_blank" rel="noopener">查看本机截图 ↗</a>`:''}<div class="form-footer">${t.channel==='web'&&['sent','needs_review','completed'].includes(t.status)?'<button class="btn primary" id="review-answer">人工修正并保存</button>':''}${t.status==='waiting_setup'?'<button class="btn primary" id="retry-task">配置完成，重新排队</button>':''}${['queued','waiting_setup'].includes(t.status)?'<button class="btn danger" id="cancel-task">取消任务</button>':''}${!['queued','running'].includes(t.status)?`<button class="btn danger" type="button" data-delete-record="${t.id}">删除记录</button>`:''}</div><p>正常回答会自动校验问题对应与生成结束状态；异常采集可在此修正。自动校验不验证回答事实或推荐排名。</p>`);
+async function taskModal(tid){const requestId=++taskModalRequest,previousRevision=modalRevision;pendingTaskModal=requestId;let t;try{t=await api('/api/tasks/'+tid);}catch(e){if(pendingTaskModal===requestId)pendingTaskModal=null;throw e;}if(requestId!==taskModalRequest||previousRevision!==modalRevision){if(pendingTaskModal===requestId)pendingTaskModal=null;return;}showModal((data.platforms.find(p=>p.id===t.platform)?.name||t.platform)+' · 任务记录',`<h3 class="task-detail-question">${esc(t.keyword || '任务问题')}</h3><p class="task-detail-meta"><b id="task-detail-status">${esc(taskStatusLabel(t))}</b> · ${channelLabel(t.channel)} · ${t.mode==='visibility'?'搜索检查':'资料研读'}</p><p>${esc(taskWaitDescription(t)||t.note)}</p>${t.status==='waiting_setup'&&taskWaitDescription(t)?`<details><summary>上次阻塞原因（历史记录）</summary><p>${esc(t.note)}</p></details>`:''}<details><summary>查看提示词快照</summary><pre class="prompt-box" id="task-prompt-text" tabindex="0">${esc(t.prompt)}</pre><div class="task-copy-actions"><button class="btn small" type="button" id="task-copy-prompt" ${t.prompt?.trim()?'':'disabled'}>复制提示词</button><span id="task-copy-prompt-feedback" class="task-copy-feedback" role="status"></span></div></details><div class="task-evidence-head"><label class="field-label" for="task-answer">平台回答</label><button class="btn small" type="button" id="task-copy-answer" disabled>复制回答</button></div><p id="task-copy-answer-feedback" class="task-copy-feedback" role="status"></p><textarea id="task-answer" rows="10" maxlength="100000" aria-describedby="task-answer-feedback" placeholder="先自动采集回答，或从原对话粘贴完整回答">${esc(t.answer)}</textarea><p id="task-answer-feedback" class="record-answer-feedback" role="status" aria-live="polite"></p>${t.screenshot?`<a class="screenshot-link" href="/api/screenshots/${t.screenshot}" target="_blank" rel="noopener">查看本机截图 ↗</a>`:''}<div class="form-footer">${t.channel==='web'&&['sent','needs_review','completed'].includes(t.status)?'<button class="btn primary" id="review-answer">人工修正并保存</button>':''}${t.status==='waiting_setup'?'<button class="btn primary" id="retry-task">配置完成，重新排队</button>':''}${['queued','waiting_setup'].includes(t.status)?'<button class="btn danger" id="cancel-task">取消任务</button>':''}${!['queued','running'].includes(t.status)?`<button class="btn danger" type="button" data-delete-record="${t.id}">删除记录</button>`:''}</div><p>正常回答会自动校验问题对应与生成结束状态；异常采集可在此修正。自动校验不验证回答事实或推荐排名。</p>`);
  const dialog=$('#modal'),answerField=$('#task-answer'),answerFeedback=$('#task-answer-feedback'),currentRevision=modalRevision;
  const current=()=>dialog.open&&modalRevision===currentRevision&&answerField.isConnected&&$('#task-answer')===answerField;
  const canNavigate=()=>current()&&pendingTaskModal===null;
+ const promptField=$('#task-prompt-text'),copyAnswer=$('#task-copy-answer');
+ async function copyEvidence(value, source, label, copyStatus){
+  copyStatus.textContent='';
+  try{
+   await navigator.clipboard.writeText(value);
+   if(current())copyStatus.textContent='已复制'+label+'。';
+  }catch{
+   if(!current())return;
+   source.focus();
+   if(source===answerField)answerField.select();
+   else{
+    const range=document.createRange();
+    range.selectNodeContents(source);
+    const selection=window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+   }
+   copyStatus.textContent=label+'已选中，可按 Ctrl+C 或使用系统菜单复制。';
+  }
+ }
+ $('#task-copy-prompt').onclick=()=>copyEvidence(promptField.textContent,promptField,'提示词',$('#task-copy-prompt-feedback'));
+ copyAnswer.onclick=()=>copyEvidence(answerField.value,answerField,'回答',$('#task-copy-answer-feedback'));
  let answerBusy=false,reviewButton=null;
  const emptyMessage='尚未保存回答。请先自动采集回答，或粘贴平台的完整回答后再保存。';
  const feedback=(message,kind='')=>{if(!current())return;answerFeedback.textContent=message;answerFeedback.dataset.kind=kind;};
- const syncReview=()=>{if(!current())return;const blank=!answerField.value.trim();if(reviewButton){reviewButton.disabled=answerBusy||blank;reviewButton.title=blank?'请先获取或粘贴完整回答':'';}if(blank&&!answerBusy&&answerFeedback.dataset.kind!=='error')feedback(emptyMessage,'empty');else if(!blank&&answerFeedback.dataset.kind==='empty')feedback('');};
+ const syncReview=()=>{if(!current())return;const blank=!answerField.value.trim();copyAnswer.disabled=blank||answerBusy;if(reviewButton){reviewButton.disabled=answerBusy||blank;reviewButton.title=blank?'请先获取或粘贴完整回答':'';}if(blank&&!answerBusy&&answerFeedback.dataset.kind!=='error')feedback(emptyMessage,'empty');else if(!blank&&answerFeedback.dataset.kind==='empty')feedback('');};
  const setAnswerBusy=busy=>{answerBusy=busy;if(!current())return;answerField.readOnly=busy;dialog.querySelectorAll('[data-answer-action]').forEach(b=>b.disabled=busy);syncReview();};
  answerField.addEventListener('input',()=>{answerField.removeAttribute('aria-invalid');feedback('');syncReview();});
  if(t.measurement){
-  const m=t.measurement,a=m.analysis,box=document.createElement('div');box.className='task-measurement';
-  box.innerHTML=`<b>这条回答的统计依据</b><p>合作品牌：${a.brand_name_mentioned?'命中 '+esc(a.brand_matches.join('、')):'未命中已配置的品牌名称'}<br>企业：${a.company_mentioned?'命中 '+esc(a.company_matches.join('、')):'未命中已配置的企业名称或别名'}<br>自然发现：${esc(m.description)}<br>全部已核对回答：${t.status==='completed'&&t.reviewed&&t.answer.trim()?'已计入':'未完成/未核对，不计入'}</p><small>提及只代表回答里出现名称，不代表平台认定、正向推荐或优先排名。</small>`;
+  const m=t.measurement,a=m.analysis,box=document.createElement('details');box.className='task-measurement';
+  box.innerHTML=`<summary>这条回答的统计依据</summary><p>合作品牌：${a.brand_name_mentioned?'命中 '+esc(a.brand_matches.join('、')):'未命中已配置的品牌名称'}<br>企业：${a.company_mentioned?'命中 '+esc(a.company_matches.join('、')):'未命中已配置的企业名称或别名'}<br>自然发现：${esc(m.description)}<br>全部已核对回答：${t.status==='completed'&&t.reviewed&&t.answer.trim()?'已计入':'未完成/未核对，不计入'}</p><small>提及只代表回答里出现名称，不代表平台认定、正向推荐或优先排名。</small>`;
   $('#modal-body').insertBefore(box,$('#modal-body details'));
   if(t.metrics.verification_method==='human'&&t.metrics.verification_note){const p=document.createElement('p');p.textContent='人工核对前的自动采集诊断：'+t.metrics.verification_note;box.after(p);}
  }
@@ -301,7 +347,7 @@ async function taskModal(tid){const requestId=++taskModalRequest,previousRevisio
   const button=document.createElement('button');button.type='button';button.className='btn light';button.id='capture-answer';button.textContent='重新获取回答（不重发）';
   const feedback=document.createElement('p');feedback.id='capture-feedback';feedback.setAttribute('role','status');
   $('#modal-body .form-footer').prepend(button);$('#modal-body .form-footer').after(feedback);
-  button.dataset.answerAction='true';button.onclick=async()=>{if(answerBusy||!current())return;setAnswerBusy(true);feedback.textContent='正在按原问题获取对应回答，问题不会重发…';try{const r=await post('/api/tasks/'+tid+'/capture');const fresh=await api('/api/tasks/'+tid);if(!canNavigate())return;answerField.value=fresh.answer;answerField.removeAttribute('aria-invalid');$('#modal-body>p:first-child b').textContent=labels[fresh.status];const link=dialog.querySelector('.screenshot-link');if(link&&fresh.screenshot)link.href='/api/screenshots/'+fresh.screenshot;feedback.textContent=`已获取 ${r.answer_length} 字。${r.message}`;await load();}catch(e){if(current())feedback.textContent=e.message;}finally{setAnswerBusy(false);}};
+  button.dataset.answerAction='true';button.onclick=async()=>{if(answerBusy||!current())return;setAnswerBusy(true);feedback.textContent='正在按原问题获取对应回答，问题不会重发…';try{const r=await post('/api/tasks/'+tid+'/capture');const fresh=await api('/api/tasks/'+tid);if(!canNavigate())return;answerField.value=fresh.answer;answerField.removeAttribute('aria-invalid');$('#task-detail-status').textContent=labels[fresh.status];const link=dialog.querySelector('.screenshot-link');if(link&&fresh.screenshot)link.href='/api/screenshots/'+fresh.screenshot;feedback.textContent=`已获取 ${r.answer_length} 字。${r.message}`;await load();}catch(e){if(current())feedback.textContent=e.message;}finally{setAnswerBusy(false);}};
  }
  reviewButton=$('#review-answer');if(reviewButton){reviewButton.type='button';reviewButton.dataset.answerAction='true';reviewButton.onclick=async()=>{
   if(answerBusy||!current())return;const answer=answerField.value;

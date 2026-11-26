@@ -5,8 +5,8 @@ Run from the project root:
 
 All browser HTTP is intercepted and handled by an isolated FastAPI TestClient.
 Its real worker and scheduler run on the TestClient event loop with the queue
-paused, keyword generation disabled, and execution schedules empty. Browser/API
-send methods are hard-failing mocks asserted never called. There is no listening
+paused and keyword generation disabled. The saved plans are fixture snapshots,
+and Browser/API send methods are hard-failing mocks asserted never called. There is no listening
 server, user browser profile, or external platform call.
 Completed fixture records contain labelled name-matching placeholders, never
 purported AI responses. The showcase ribbon is injected only by this script.
@@ -61,6 +61,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 def seed_demo():
     """Write only the newly created disposable database."""
     from config import PLATFORMS
+    from keyword_mentions import save_keyword_mention_terms
     from storage import db, ident, now, set_meta
     import platform_planner
 
@@ -83,18 +84,28 @@ def seed_demo():
         platform_planner.save_keyword({**item, 'reason': '演示数据：本地模板规划，尚未向任何平台发送。'})
 
     today = datetime.now(CST).replace(hour=10, minute=0, second=0, microsecond=0)
+    plan = platform_planner.save_schedule('09:30', planned[:3], enabled=True)
+    platform_planner.save_schedule('16:45', planned[3:5], enabled=False)
+    with db() as connection:
+        connection.execute('UPDATE platform_schedules SET last_day=? WHERE id=?',
+                           ((today - timedelta(days=1)).date().isoformat(), plan['id']))
+    save_keyword_mention_terms(['益生菌食品', '冷链储存', '原始来源'])
     rows = []
     for day_offset, count in enumerate((4, 5, 7, 6, 8, 6, 6)):
         stamp = today - timedelta(days=6 - day_offset)
         for index in range(count):
             pid = list(PLATFORMS)[(index + day_offset) % len(PLATFORMS)]
             terms = ['【演示数据 · 非平台回答】本地统计占位文本，仅用于展示名称匹配与看板。']
-            if (index + day_offset) % 3 != 0:
+            if (index + 2 * day_offset) % 3 != 0:
                 terms.append('占位品牌名称：蓝禾。')
             if (index + 2 * day_offset) % 4 != 0:
                 terms.append('占位企业名称：海岚生物。')
             if (index + day_offset) % 3 == 0:
                 terms.append('占位链接：https://example.invalid/。')
+            if (index + day_offset) % 4 != 0:
+                terms.append('品类占位文本：益生菌食品。')
+            if (index + 2 * day_offset) % 5 == 0:
+                terms.append('证据占位文本：冷链储存、原始来源。')
             rows.append({
                 'id': ident(), 'batch_id': 'showcase-synthetic', 'platform': pid,
                 'channel': 'web', 'mode': 'visibility',
@@ -130,7 +141,8 @@ def seed_demo():
             connection.execute('INSERT INTO tasks(' + ','.join(row) + ') VALUES(' +
                                ','.join('?' for _ in row) + ')', list(row.values()))
     return {'completed_placeholders': 42, 'attention_placeholders': 6,
-            'platforms': len(PLATFORMS), 'profile': PROFILE['company_name']}
+            'platforms': len(PLATFORMS), 'profile': PROFILE['company_name'],
+            'saved_plan_snapshots': 2, 'demo_project_titles': ['蓝禾 · 演示项目', '远川 · 演示项目']}
 
 
 def capture(output: Path):
@@ -147,9 +159,12 @@ def capture(output: Path):
     from playwright.sync_api import sync_playwright
     import app
     from config import HOME
+    from projects import list_projects, new_project
     from storage import db
 
     assert HOME == Path(scratch.name).resolve(), 'Showcase must use disposable storage'
+    list_projects('蓝禾 · 演示项目')
+    new_project('远川 · 演示项目', {'company_name': '远川（演示企业）', 'brand_name': '远川（演示品牌）'})
     output.mkdir(parents=True, exist_ok=True)
     external = []
     writes = []
@@ -210,10 +225,9 @@ def capture(output: Path):
 
             page.goto(ORIGIN + '/#home')
             page.wait_for_function('typeof data!=="undefined"&&data?.profile?.company_name.includes("演示企业")')
-            page.wait_for_function('document.querySelector(".landing-visual").dataset.globeTexture==="ready"&&document.querySelector(".landing-visual").dataset.globeClouds==="ready"&&document.querySelector(".landing-visual").dataset.globeLand==="ready"')
+            page.wait_for_function('document.querySelector(".landing-globe").dataset.globeTexture==="ready"&&document.querySelector(".landing-globe").dataset.orbits==="ready"')
             page.locator('#home-question').fill(PROFILE['business'])
-            page.locator('#geo-reset').click()
-            save('home.png', '真实地球产品首页；六个平台均未连接，仅展示本机连接状态')
+            save('home.png', '产品首页；地球使用本地 NASA Blue Marble 卫星纹理')
 
             page.locator('#home-start').click()
             page.wait_for_selector('#task-composer[open]')
@@ -235,14 +249,35 @@ def capture(output: Path):
             page.locator('#insights-days').select_option('7')
             page.wait_for_function('document.querySelector("#insight-samples").textContent==="42"&&document.querySelectorAll("#insights-platform-table tbody tr").length===6')
             page.wait_for_function('document.querySelector("#insights").getAttribute("aria-busy")==="false"')
-            page.locator('main>.content').evaluate('(content)=>content.scrollTop=270')
-            save('insights.png', '统计看板核心指标与六平台明细；42条名称匹配占位记录，不代表平台实测')
+            page.set_viewport_size({'width': 1440, 'height': 1120})
+            save('insights.png', '统计筛选、每日趋势、平台对比；42 条名称匹配占位记录，不代表平台实测')
+            page.set_viewport_size({'width': 1440, 'height': 950})
 
             page.locator('[data-view="results"]').click()
             page.locator('#task-platform').select_option('doubao')
             page.locator('#task-filter').select_option('completed')
+            page.locator('[data-record-days="week"]').click()
             page.wait_for_function('document.querySelector("#task-list").getAttribute("aria-busy")==="false"&&document.querySelector("#records-count").textContent.includes("共 6 条")')
-            save('records.png', '历史记录；真实分页、平台筛选与导出入口，条目均为本地演示数据')
+            page.locator('#records-advanced summary').click()
+            save('records.png', '历史记录；近 7 天的创建时间筛选与导出入口')
+
+            page.locator('#task-list [data-task]').first.click()
+            page.locator('#task-copy-answer').wait_for(state='visible')
+            page.locator('#task-prompt-text').locator('..').locator('summary').click()
+            save('task-detail.png', '任务原问题、提示词快照和已保存回答；显示两个复制入口')
+            page.locator('#modal-close').click()
+
+            page.locator('[data-view="schedule"]').click()
+            page.locator('[data-schedule-next]').get_by_text('队列已暂停').wait_for()
+            save('schedule.png', '计划清单，展示最近入队与下次调度、全局队列暂停及未启用状态')
+
+            page.locator('[data-view="keywords"]').click()
+            page.locator('#keyword-mentions-table').wait_for(state='visible')
+            save('keywords.png', '关键词提及汇总，包括命中数、占比、平台分布与 CSV 导出')
+
+            page.locator('#project-open').click()
+            page.locator('#project-list').get_by_text('远川 · 演示项目').wait_for()
+            save('project-picker.png', '两个独立的演示品牌项目；只打开项目选择，未执行切换')
 
             assert not external, f'External requests blocked: {external}'
             assert not page_errors, f'UI errors: {page_errors}'
@@ -254,7 +289,10 @@ def capture(output: Path):
                 assert connection.execute('SELECT count(*) FROM batches').fetchone()[0] == 0
                 assert connection.execute('SELECT count(*) FROM tasks').fetchone()[0] == 48
                 assert connection.execute('SELECT count(*) FROM schedules').fetchone()[0] == 0
-                assert connection.execute('SELECT count(*) FROM platform_schedules').fetchone()[0] == 0
+                scheduled = connection.execute('SELECT enabled,last_day FROM platform_schedules ORDER BY time').fetchall()
+                assert [row['enabled'] for row in scheduled] == [1, 0]
+                assert scheduled[0]['last_day'] == (datetime.now(CST) - timedelta(days=1)).date().isoformat()
+                assert not scheduled[1]['last_day']
             browser_send.assert_not_called()
             api_send.assert_not_called()
             context.close()
@@ -274,7 +312,8 @@ def capture(output: Path):
                               'queue_state': final_queue['state'], 'stopped_after_capture': runner_stopped},
               'send_barriers': {'BrowserBridge.send_calls': browser_send.call_count,
                                 'engine.api_send_calls': api_send.call_count,
-                                'keyword_plan_enabled': False, 'execution_schedule_count': 0},
+                                'keyword_plan_enabled': False, 'saved_plan_snapshots': 2,
+                                'legacy_schedule_count': 0},
               'sample_note': '样本为明确标注的名称匹配占位文本，并非任何平台实际回答；统计数字不能作为平台评估证据。'}
     (output / 'capture-report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     print(json.dumps(report, ensure_ascii=False, indent=2))

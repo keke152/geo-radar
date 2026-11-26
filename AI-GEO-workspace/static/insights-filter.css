@@ -1,0 +1,269 @@
+#insights .insight-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-content: stretch;
+  align-items: stretch;
+  gap: 14px;
+  margin-bottom: 16px;
+  padding: 17px 20px 13px;
+}
+
+.insight-filter-head,
+.insight-filter-current {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.insight-filter-head {
+  justify-content: space-between;
+}
+
+.insight-filter-head .brand-heading b {
+  font-size: 17px;
+  line-height: 1.4;
+  color: var(--space-text);
+}
+
+.insight-filter-head .brand-heading small {
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--space-muted);
+}
+
+#insight-filter-period {
+  padding: 4px 9px;
+  border: 1px solid var(--workspace-stroke);
+  border-radius: 6px;
+  color: var(--space-muted);
+  background: var(--workspace-inset);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+#insights .insight-toolbar .insight-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.25fr) repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+}
+
+#insights .insight-controls > label,
+.insight-filter-time {
+  display: grid;
+  grid-template-rows: auto 38px;
+  gap: 5px;
+  min-width: 0;
+}
+
+.insight-filter-label,
+.insight-filter-time-control {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.insight-filter-label small {
+  color: var(--workspace-subtle);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.insight-filter-time-control {
+  align-items: stretch;
+}
+
+#insights .insight-controls select {
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding-block: 4px;
+}
+
+#insights .insight-controls .insight-time-edit {
+  min-height: 38px;
+  align-self: stretch;
+  white-space: nowrap;
+}
+
+.insight-filter-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--workspace-rule);
+}
+
+#insights .insight-filter-meta :is(#insights-scope-note, #insights-feedback) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--space-muted) !important;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+#insight-time-dialog {
+  --time-dialog-inset: clamp(16px, 4.6vw, 24px);
+  width: min(588px, calc(100vw - 24px));
+}
+
+#insight-time-dialog .modal-head {
+  position: static;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 16px var(--time-dialog-inset);
+}
+
+#insight-time-dialog .modal-head h2 {
+  margin: 0;
+  font-size: 19px;
+  line-height: 1.35;
+}
+
+#insight-time-dialog .modal-head p {
+  margin: 4px 0 0;
+  color: var(--space-muted);
+  font-size: 12px;
+}
+
+#insight-time-dialog .icon-btn {
+  flex: 0 0 30px;
+  width: 30px;
+  min-height: 30px;
+  padding: 0;
+  border-radius: 6px;
+  line-height: 1;
+}
+
+#insight-time-dialog .icon-btn:hover {
+  background: var(--workspace-selection);
+}
+
+#insight-time-dialog #insight-time-form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0;
+}
+
+#insight-time-dialog .insight-time-body {
+  display: grid;
+  gap: 14px;
+  padding: 17px var(--time-dialog-inset);
+}
+
+.insight-time-modes {
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  justify-self: start;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--workspace-stroke);
+  border-radius: 8px;
+  background: var(--workspace-inset);
+}
+
+.insight-time-modes button {
+  min-height: 32px;
+  padding: 3px 12px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--space-muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.insight-time-modes button:hover,
+.insight-time-modes button[aria-pressed=true] {
+  background: var(--workspace-selection);
+  color: var(--space-text);
+}
+
+.insight-time-day {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+#insight-time-dialog :is(.insight-time-day, .insight-time-fields) label {
+  margin: 0;
+}
+
+.insight-time-day label {
+  display: grid;
+  flex: 1 1 155px;
+  max-width: 260px;
+  min-width: 0;
+  gap: 6px;
+}
+
+.insight-time-shortcuts,
+.insight-time-footer > div {
+  display: flex;
+  gap: 8px;
+}
+
+#insight-time-dialog .insight-time-footer .btn {
+  min-height: 38px;
+}
+
+#insight-time-dialog :is(input, .insight-time-shortcuts .btn) {
+  height: 42px;
+}
+
+#insight-time-dialog input {
+  width: 100%;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+#insight-time-dialog #insight-time-note,
+#insight-time-dialog #insight-time-feedback {
+  margin: 0;
+  font-size: 12px;
+}
+
+.insight-time-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 13px var(--time-dialog-inset);
+  border-top: 1px solid var(--workspace-stroke);
+}
+
+.insight-time-footer > div {
+  margin-left: auto;
+}
+
+.insight-time-footer .btn.primary {
+  min-width: 88px;
+}
+
+@media (max-width: 900px) {
+  #insights .insight-toolbar .insight-controls {
+    grid-template-columns: repeat(2,minmax(0,1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  #insights .insight-toolbar {
+    padding-inline: 13px;
+  }
+  #insights .insight-toolbar .insight-controls {
+    gap: 9px;
+  }
+  .insight-filter-time {
+    grid-column: 1 / -1;
+  }
+}

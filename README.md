@@ -18,7 +18,7 @@
 
 ![任务工作区](AI-GEO-workspace/docs/images/showcase/workspace.png)
 
-进行中、需处理、已完成分组，配合关键词搜索与分页，查看任务所属平台、问题与状态。不同平台可并行，同一平台按序执行。
+任务按进行中、需处理和已完成分组，支持按平台、创建时间或关键词筛选。上方概况随筛选更新。
 
 ### 02 / 问题规划：一个主题，拆成不同问题
 
@@ -28,25 +28,42 @@
 
 ### 03 / 可见度观察：分清品牌、企业与链接
 
-![GEO Radar 可视化看板（隔离演示数据）](AI-GEO-workspace/docs/images/insights-dashboard.png)
+![GEO Radar 可视化看板（隔离演示数据）](AI-GEO-workspace/docs/images/showcase/insights.png)
 
-看板随时间、平台、通道与统计范围更新。按日期查看回答趋势，在平台对比中切换品牌、企业、官网链接和样本量，并查看未计入样本的原因。自然发现、品牌核对和来源核验分别解释，网页与 API 分开统计。
+看板随时间、平台、通道与统计口径更新。趋势图支持悬停预览、单日分时查看与时段筛选。平台对比的数值可回查提示词，工作日报可复制当天三点简报。
 
 ### 04 / 记录与导出：保留完整观察链路
 
 ![回答记录与导出](AI-GEO-workspace/docs/images/showcase/records.png)
 
-按问题、状态、平台和通道筛选记录，回看实际提示词、回答与来源；Excel 附原始回答，CSV 与 Markdown 报告可单独导出。清理后的记录可以恢复。
+记录页提供「今天」「昨天」「近 7 天」和自选起止时间。打开任务详情即可复制提示词或回答，Excel 与 CSV 导出使用当前筛选条件。清理后的记录可在回收站恢复。
 
-### 05 / 产品首页：从一个业务主题开始
+<details>
+<summary>查看任务详情</summary>
+
+![任务详情中的原问题、提示词和平台回答](AI-GEO-workspace/docs/images/showcase/task-detail.png)
+
+</details>
+
+### 每日计划与关键词
+
+![每日计划清单](AI-GEO-workspace/docs/images/showcase/schedule.png)
+
+计划清单显示最近入队、下次调度和暂停等状态，时间采用北京时间。计划可保存每个平台最多 30 条问题。
+
+![关键词提及汇总](AI-GEO-workspace/docs/images/showcase/keywords.png)
+
+按时间和平台查看监测词的命中回答数、占比及平台分布，支持导出当前范围的 CSV。
+
+### 产品首页与平台卫星轨道
 
 ![交互式地球产品首页](AI-GEO-workspace/docs/images/showcase/home.png)
 
-地球与平台节点展示本机连接状态。影像和轨道是本地视觉演示，实际执行对象以已确认的问题卡片为准。
+高清地球和六条独立轨道在本机渲染。可拖动地球，暂停或反转轨道，从左侧输入主题开始规划问题。
 
 ## v2.1.0 多品牌项目
 
-![GEO Radar 品牌项目选择（隔离演示数据）](AI-GEO-workspace/docs/images/project-picker.png)
+![GEO Radar 品牌项目选择（隔离演示数据）](AI-GEO-workspace/docs/images/showcase/project-picker.png)
 
 点击侧栏的品牌项目名，即可新建或切换项目。每个项目有独立的任务、资料、关键词、计划、统计和导出。升级后，原有记录留在原品牌项目中。
 
@@ -146,7 +163,7 @@ AI-GEO-workspace/
 └─ docs/                       架构、使用说明与界面截图
 ```
 
-当前本地验证：**256 项单元／HTTP 测试、157 项项目隔离断言、7 组多项目浏览器场景和 10 项统计看板浏览器检查通过**；另有 **6 项提交交互测试、21 个回答关联场景、12 个编辑器内容场景和 4 个空欢迎页场景**通过。截图来自隔离数据库和本地页面，未发送真实平台问题。
+本次更新通过 **291 项单元及 HTTP 测试**和 **44 项离线浏览器测试**。截图来自隔离的演示项目，生成过程未连接平台账号或发送问题。
 
 ```powershell
 # 在 AI-GEO-workspace 目录执行

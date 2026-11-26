@@ -1,0 +1,240 @@
+.keyword-mentions {
+  container: keyword-mentions / inline-size;
+  margin-bottom: 18px;
+}
+
+.keyword-mentions .panel-head {
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.keyword-mentions .panel-head p {
+  color: var(--space-muted, #afc1d7);
+}
+
+.keyword-mentions-controls {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 16px 24px 0;
+}
+
+.keyword-mentions-controls label {
+  min-width: 116px;
+  margin: 0;
+}
+
+.keyword-mentions-status,
+.keyword-mentions-table,
+.keyword-mentions-settings {
+  margin: 12px 24px;
+}
+
+.keyword-mentions-status,
+.keyword-mentions-defaults {
+  color: var(--space-muted, #afc1d7);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.keyword-mentions .is-error {
+  color: #f7a6a6;
+}
+
+.keyword-mentions-export[aria-disabled="true"] {
+  opacity: .55;
+  cursor: default;
+}
+
+.keyword-mentions-table {
+  border: 1px solid rgba(145, 189, 229, .22);
+  border-radius: 8px;
+}
+
+.keyword-mentions-table table {
+  width: 100%;
+  min-width: 500px;
+}
+
+.keyword-mentions-table th[scope="row"] {
+  color: var(--space-text, #e9f3ff);
+  background: transparent;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.keyword-mentions-table :is(td, th):nth-child(2),
+.keyword-mentions-table :is(td, th):nth-child(3) {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.keyword-mentions-platforms {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 14px;
+  row-gap: 4px;
+}
+
+.keyword-mentions-platforms span {
+  white-space: nowrap;
+}
+
+.keyword-mentions-platforms b {
+  color: var(--space-accent, #86d8ff);
+}
+
+.keyword-mentions-settings {
+  padding: 12px 0 4px;
+  border-top: 1px solid rgba(145, 189, 229, .2);
+}
+
+.keyword-mentions-settings summary {
+  cursor: pointer;
+  color: var(--space-text, #e9f3ff);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.keyword-mentions-settings form {
+  margin-top: 12px;
+}
+
+.keyword-mentions-settings textarea {
+  resize: vertical;
+  min-height: 66px;
+}
+
+.keyword-mentions-settings .form-footer {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 760px) {
+  .keyword-mentions-controls,
+  .keyword-mentions-status,
+  .keyword-mentions-table,
+  .keyword-mentions-settings {
+    margin-right: 16px;
+    margin-left: 16px;
+  }
+}
+
+/* Follow the panel width so the layout also works with the sidebar expanded. */
+.keyword-mentions-cell-label {
+  display: none;
+}
+
+@container keyword-mentions (max-width: 460px) {
+  .keyword-mentions .panel-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 10px;
+  }
+
+  .keyword-mentions-controls {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 10px;
+  }
+
+  .keyword-mentions .keyword-mentions-controls label {
+    min-width: 0;
+  }
+
+  .keyword-mentions-controls select {
+    width: 100%;
+  }
+
+  .keyword-mentions-controls .btn {
+    justify-self: start;
+  }
+
+  .keyword-mentions .keyword-mentions-table table,
+  .keyword-mentions .keyword-mentions-table tbody {
+    display: block;
+  }
+
+  .keyword-mentions-table thead {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .keyword-mentions-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: start;
+    gap: 8px 12px;
+    padding: 12px;
+  }
+
+  .keyword-mentions-table tbody tr + tr {
+    border-top: 1px solid var(--workspace-stroke, #2d3a4d);
+  }
+
+  .keyword-mentions .keyword-mentions-table tbody :is(th, td) {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .keyword-mentions-table tbody th {
+    padding-top: 2px;
+    line-height: 1.5;
+  }
+
+  .keyword-mentions-table tbody :is(td:nth-child(2), td:nth-child(3)) {
+    text-align: right;
+    white-space: nowrap;
+    font-weight: 600;
+  }
+
+  .keyword-mentions-table tbody td:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .keyword-mentions-cell-label {
+    display: block;
+    color: var(--space-muted, #afc1d7);
+    font-size: 11px;
+    font-weight: 400;
+  }
+
+  .keyword-mentions .keyword-mentions-platforms > span {
+    white-space: nowrap;
+  }
+}
+
+@container keyword-mentions (max-width: 255px) {
+  .keyword-mentions .panel-head {
+    grid-template-columns: 1fr;
+  }
+
+  .keyword-mentions-export {
+    justify-self: start;
+  }
+
+  .keyword-mentions .keyword-mentions-controls select {
+    padding-inline: 8px 4px;
+  }
+
+  .keyword-mentions-table tbody tr {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 8px;
+    padding: 10px;
+  }
+
+  .keyword-mentions-table tbody th {
+    grid-column: 1 / -1;
+  }
+
+  .keyword-mentions-table tbody :is(td:nth-child(2), td:nth-child(3)) {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+  }
+}

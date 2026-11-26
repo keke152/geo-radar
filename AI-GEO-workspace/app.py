@@ -2,23 +2,26 @@ from __future__ import annotations
 import asyncio,csv,io,json,os,re,zipfile
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from xml.etree import ElementTree as ET
 from fastapi import FastAPI,HTTPException,Request,UploadFile,File,Query
 from fastapi.responses import FileResponse,JSONResponse,Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel,Field
-from config import ROOT,VERSION,APP_NAME,PLATFORMS,supported_channels
+from config import (ROOT,VERSION,APP_NAME,PLATFORMS,supported_channels,
+                    PLATFORM_BATCH_QUESTION_LIMIT,PLATFORM_SCHEDULE_QUESTION_LIMIT)
 from storage import init,db,get_meta,set_meta,records,ident,now,update_task
 from domain import make_prompt,analyze,brand_hint,public_pack
 from engine import Runner,create_batch
 import engine
 from browser_bridge import NeedsSetup
-from insights import build_insights,eligibility,markdown_report,measurement
+from insights import build_insights,eligibility,insight_prompts,markdown_report,measurement
+from daily_report import daily_report_date,read_daily_report,save_daily_notes
 from queries import query_tasks,daily_budget,TASK_GROUPS
 from responses import automatic_verification
 from desktop_service import service_status
 import keyword_planner
+from keyword_mentions import keyword_mentions_report,save_keyword_mention_terms
 import platform_planner
 import record_archive
 from record_export import build_xlsx
@@ -207,19 +210,53 @@ def bootstrap():
          'metrics':metrics,'daily_budget':daily_budget(),'current_task':runner.current,'queue':runner.snapshot(),'scheduler_notice':json.loads(notice['value']) if notice else None}
 
 @app.get('/api/insights')
-def insights(days:int=Query(30,ge=1,le=366),channel:str='web',platform:str='all',start_date:str|None=None,end_date:str|None=None,scope:str='natural'):
- try:return build_insights(records('tasks'),get_meta('profile'),days,channel,platform,start_date,end_date,scope=scope)
+def insights(days:int=Query(30,ge=1,le=366),channel:str='web',platform:str='all',start_date:str|None=None,end_date:str|None=None,scope:str='natural',
+             comparison_page:Annotated[int,Query(ge=1)]=1,comparison_page_size:Annotated[int,Query(ge=1,le=100)]=50,
+             start_at:str|None=None,end_at:str|None=None,comparison_start_at:str|None=None,comparison_end_at:str|None=None):
+ try:return build_insights(records('tasks'),get_meta('profile'),days,channel,platform,start_date,end_date,scope=scope,
+                           comparison_page=comparison_page,comparison_page_size=comparison_page_size,
+                           start_at=start_at,end_at=end_at,comparison_start_at=comparison_start_at,comparison_end_at=comparison_end_at)
  except ValueError as exc:raise HTTPException(422,str(exc)) from exc
 
+@app.get('/api/insights/prompts')
+def platform_insight_prompts(platform:str,metric:Literal['samples','brand','company','link']='samples',
+                             days:Annotated[int,Query(ge=1,le=366)]=30,channel:str='web',scope:str='natural',
+                             start_date:str|None=None,end_date:str|None=None,start_at:str|None=None,end_at:str|None=None,
+                             page:Annotated[int,Query(ge=1)]=1,page_size:Annotated[int,Query(ge=1,le=100)]=8):
+ try:return insight_prompts(records('tasks'),get_meta('profile'),platform,metric,days=days,channel=channel,scope=scope,
+                            start_date=start_date,end_date=end_date,start_at=start_at,end_at=end_at,page=page,page_size=page_size)
+ except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+
+class DailyReportNotes(BaseModel):
+ work:str=Field(default='',max_length=2000)
+ next_steps:str=Field(default='',max_length=2000)
+
+def report_date_or_error(value):
+ try:return daily_report_date(value)
+ except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+
+@app.get('/api/reports/daily')
+def daily_report(report_date:str|None=Query(None,alias='date',max_length=10)):
+ return read_daily_report(report_date_or_error(report_date))
+
+@app.put('/api/reports/daily')
+def save_daily_report(body:DailyReportNotes,report_date:str=Query(...,alias='date',max_length=10)):
+ return {'notes':save_daily_notes(report_date_or_error(report_date),body.work,body.next_steps)}
+
+
 @app.get('/api/export/visibility.md')
-def export_visibility(days:int=Query(30,ge=1,le=366),channel:str='web',platform:str='all',start_date:str|None=None,end_date:str|None=None,scope:str='natural'):
- report=insights(days,channel,platform,start_date,end_date,scope)
+def export_visibility(days:int=Query(30,ge=1,le=366),channel:str='web',platform:str='all',start_date:str|None=None,end_date:str|None=None,scope:str='natural',
+                      start_at:str|None=None,end_at:str|None=None):
+ report=insights(days,channel,platform,start_date,end_date,scope,start_at=start_at,end_at=end_at)
  return Response(markdown_report(report).encode('utf-8-sig'),media_type='text/markdown; charset=utf-8',
                  headers={'Content-Disposition':'attachment; filename="junhe-visibility-report.md"'})
 
 @app.get('/api/tasks')
-def task_list(q:str=Query('',max_length=160),status:str='',platform:str='',channel:str='',mode:str='',page:int=Query(1,ge=1),page_size:int=Query(20,ge=1,le=100),group:str='all'):
- try:return query_tasks(q,status,platform,channel,mode,page,page_size,group=group)
+def task_list(q:str=Query('',max_length=160),status:str='',platform:str='',channel:str='',mode:str='',page:int=Query(1,ge=1),page_size:int=Query(20,ge=1,le=100),group:str='all',
+              start_at:str|None=None,end_at:str|None=None,include_group_counts:bool=False):
+ try:
+  return query_tasks(q,status,platform,channel,mode,page,page_size,group=group,start_at=start_at,
+                     end_at=end_at,include_group_counts=include_group_counts)
  except ValueError as exc:raise HTTPException(422,str(exc)) from exc
 
 class Profile(BaseModel):
@@ -351,7 +388,10 @@ class PlatformPlan(BaseModel):
  topic:str=Field(min_length=1,max_length=160)
  platforms:list[str]=Field(min_length=1,max_length=len(PLATFORMS))
  goal:Literal['source_audit','discovery','brand_check']='source_audit'
- count_per_platform:int=Field(default=1,ge=1,le=5)
+ count_per_platform:int=Field(default=1,ge=1,le=PLATFORM_BATCH_QUESTION_LIMIT)
+
+class PlatformSchedulePreview(PlatformPlan):
+ count_per_platform:int=Field(default=1,ge=1,le=PLATFORM_SCHEDULE_QUESTION_LIMIT)
 
 class PlatformKeyword(BaseModel):
  model_config={'extra':'forbid'}
@@ -366,7 +406,7 @@ class PlatformKeyword(BaseModel):
 
 class PlatformItems(BaseModel):
  model_config={'extra':'forbid'}
- items:list[PlatformKeyword]=Field(min_length=1,max_length=30)
+ items:list[PlatformKeyword]=Field(min_length=1,max_length=PLATFORM_BATCH_QUESTION_LIMIT*len(PLATFORMS))
  mode:Literal['visibility','materials']='visibility'
  conversation_mode:Literal['fresh','continue']='fresh'
 
@@ -374,6 +414,7 @@ class PlatformBatch(PlatformItems):
  request_key:str=Field(min_length=8,max_length=120)
 
 class PlatformSchedule(PlatformItems):
+ items:list[PlatformKeyword]=Field(min_length=1,max_length=PLATFORM_SCHEDULE_QUESTION_LIMIT*len(PLATFORMS))
  time:str
  enabled:bool=False
 
@@ -392,6 +433,18 @@ def platform_strategies():return planner_result(platform_planner.strategies)
 @app.post('/api/platform-plans/preview')
 def platform_plan_preview(body:PlatformPlan):
  return planner_result(lambda:platform_planner.preview_plan(**body.model_dump()))
+
+class KeywordMentionTerms(BaseModel):
+ model_config={'extra':'forbid'}
+ terms:list[str]=Field(max_length=50)
+
+@app.get('/api/keyword-mentions')
+def keyword_mentions(days:int=Query(30,ge=0,le=90),platform:str='all'):
+ return planner_result(lambda:keyword_mentions_report(days,platform))
+
+@app.put('/api/keyword-mentions/terms')
+def keyword_mention_terms(body:KeywordMentionTerms):
+ return planner_result(lambda:{'terms':save_keyword_mention_terms(body.terms)})
 
 @app.get('/api/platform-keywords')
 def platform_keyword_list(platform:str=''):
@@ -429,6 +482,10 @@ def platform_batch(body:PlatformBatch):
   with db() as c:waiting=c.execute("SELECT count(*) FROM tasks WHERE batch_id=? AND status='waiting_setup'",(result['batch_id'],)).fetchone()[0]
   return {**result,'waiting_setup':waiting,'queue':runner.snapshot(),'routing':'per_platform'}
  return planner_result(create_items)
+
+@app.post('/api/platform-schedules/preview')
+def platform_schedule_preview(body:PlatformSchedulePreview):
+ return planner_result(lambda:platform_planner.preview_plan(**body.model_dump(),scheduled=True))
 
 @app.get('/api/platform-schedules')
 def platform_schedule_list():return platform_planner.list_schedules()
@@ -676,6 +733,8 @@ class RecordFilters(BaseModel):
  platform:str=''
  channel:str=''
  mode:str=''
+ start_at:str|None=None
+ end_at:str|None=None
 class RecordDeletePreview(BaseModel):
  filters:RecordFilters=Field(default_factory=RecordFilters)
  ids:list[str]=Field(default_factory=list,max_length=1000)
@@ -685,8 +744,9 @@ class RecordRestore(BaseModel):ids:list[str]=Field(min_length=1,max_length=1000)
 
 @app.post('/api/records/delete-preview')
 def record_delete_preview(body:RecordDeletePreview):
- try:return record_archive.preview(body.filters.model_dump(),body.ids,body.before)
+ try:result=record_archive.preview(body.filters.model_dump(),body.ids,body.before)
  except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+ return {**result,'date_range':{'start_at':body.filters.start_at or None,'end_at':body.filters.end_at or None}}
 @app.post('/api/records/delete')
 def record_delete(body:RecordDeleteCommit):
  try:return record_archive.commit(body.token)
@@ -698,23 +758,41 @@ def record_trash(page:int=Query(1,ge=1),page_size:int=Query(20,ge=1,le=100)):
 def record_restore(body:RecordRestore):return record_archive.restore(body.ids)
 
 @app.get('/api/export/tasks.xlsx')
-def export_tasks_xlsx(q:str=Query('',max_length=160),status:str='',platform:str='',channel:str='',mode:str=''):
- try:tasks=query_tasks(q,status,platform,channel,mode,export=True)
+def export_tasks_xlsx(q:str=Query('',max_length=160),status:str='',platform:str='',channel:str='',mode:str='',start_at:str|None=None,end_at:str|None=None):
+ try:tasks=query_tasks(q,status,platform,channel,mode,export=True,start_at=start_at,end_at=end_at)
  except ValueError as exc:raise HTTPException(422,str(exc)) from exc
  return Response(build_xlsx(tasks,get_meta('profile')),media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   headers={'Content-Disposition':"attachment; filename=ai-answer-records.xlsx; filename*=UTF-8''"+quote('AI回答记录.xlsx')})
 
+def csv_safe_cell(value):
+ text=str(value)
+ return "'"+text if text.lstrip().startswith(('=','+','-','@')) else text
+
+@app.get('/api/export/keyword-mentions.csv')
+def export_keyword_mentions(days:int=Query(30,ge=0,le=90),platform:str='all'):
+ report=planner_result(lambda:keyword_mentions_report(days,platform))
+ platforms={pid:entry['name'] for pid,entry in PLATFORMS.items() if platform in ('all',pid)}
+ samples=report['samples']
+ stream=io.StringIO(newline='')
+ writer=csv.writer(stream)
+ writer.writerow(['关键词','提及回答数','已核对回答数','提及占比','时间范围',*platforms.values()])
+ time_range=f'最近{days}天' if days else '全部时间'
+ for item in report['items']:
+  matches={entry['id']:entry['mentions'] for entry in item['platforms']}
+  count=item['mentions']
+  writer.writerow([csv_safe_cell(item['term']),count,samples,f'{count/samples:.1%}',time_range,
+                   *(matches.get(pid,0) for pid in platforms)])
+ return Response(stream.getvalue().encode('utf-8-sig'),media_type='text/csv; charset=utf-8',
+  headers={'Content-Disposition':"attachment; filename=keyword-mentions.csv; filename*=UTF-8''"+quote('关键词提及汇总.csv')})
+
 @app.get('/api/export/tasks.csv')
-def export_tasks(q:str=Query('',max_length=160),status:str='',platform:str='',channel:str='',mode:str=''):
- try:tasks=query_tasks(q,status,platform,channel,mode,export=True)
+def export_tasks(q:str=Query('',max_length=160),status:str='',platform:str='',channel:str='',mode:str='',start_at:str|None=None,end_at:str|None=None):
+ try:tasks=query_tasks(q,status,platform,channel,mode,export=True,start_at=start_at,end_at=end_at)
  except ValueError as exc:raise HTTPException(422,str(exc)) from exc
  stream=io.StringIO(newline='');writer=csv.writer(stream)
  fields=['platform','channel','mode','keyword','status','reviewed','created_at','answer','note'];writer.writerow(fields)
  for task in tasks:
-  row=[]
-  for key in fields:
-   value=str(task[key]);row.append("'"+value if value.lstrip().startswith(('=','+','-','@')) else value)
-  writer.writerow(row)
+  writer.writerow([csv_safe_cell(task[key]) for key in fields])
  return Response(('\ufeff'+stream.getvalue()).encode(),media_type='text/csv',headers={'Content-Disposition':'attachment; filename="junhe-tasks.csv"'})
 @app.get('/api/export/website-pack.zip')
 def export_pack():

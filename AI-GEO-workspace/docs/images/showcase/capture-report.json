@@ -1,17 +1,22 @@
 {
   "application": "GEO Radar · 品牌雷达",
-  "captured_at": "2026-11-11T11:08:54+08:00",
+  "captured_at": "2026-11-26T16:43:21+08:00",
   "data_label": "演示数据",
   "fixture": {
     "completed_placeholders": 42,
     "attention_placeholders": 6,
     "platforms": 6,
-    "profile": "海岚生物（演示企业）"
+    "profile": "海岚生物（演示企业）",
+    "saved_plan_snapshots": 2,
+    "demo_project_titles": [
+      "蓝禾 · 演示项目",
+      "远川 · 演示项目"
+    ]
   },
   "screenshots": [
     {
       "file": "home.png",
-      "scene": "真实地球产品首页；六个平台均未连接，仅展示本机连接状态",
+      "scene": "产品首页；地球使用本地 NASA Blue Marble 卫星纹理",
       "width": 1440,
       "height": 950,
       "demo_ribbon": true
@@ -32,14 +37,42 @@
     },
     {
       "file": "insights.png",
-      "scene": "统计看板核心指标与六平台明细；42条名称匹配占位记录，不代表平台实测",
+      "scene": "统计筛选、每日趋势、平台对比；42 条名称匹配占位记录，不代表平台实测",
+      "width": 1440,
+      "height": 1120,
+      "demo_ribbon": true
+    },
+    {
+      "file": "records.png",
+      "scene": "历史记录；近 7 天的创建时间筛选与导出入口",
       "width": 1440,
       "height": 950,
       "demo_ribbon": true
     },
     {
-      "file": "records.png",
-      "scene": "历史记录；真实分页、平台筛选与导出入口，条目均为本地演示数据",
+      "file": "task-detail.png",
+      "scene": "任务原问题、提示词快照和已保存回答；显示两个复制入口",
+      "width": 1440,
+      "height": 950,
+      "demo_ribbon": true
+    },
+    {
+      "file": "schedule.png",
+      "scene": "计划清单，展示最近入队与下次调度、全局队列暂停及未启用状态",
+      "width": 1440,
+      "height": 950,
+      "demo_ribbon": true
+    },
+    {
+      "file": "keywords.png",
+      "scene": "关键词提及汇总，包括命中数、占比、平台分布与 CSV 导出",
+      "width": 1440,
+      "height": 950,
+      "demo_ribbon": true
+    },
+    {
+      "file": "project-picker.png",
+      "scene": "两个独立的演示品牌项目；只打开项目选择，未执行切换",
       "width": 1440,
       "height": 950,
       "demo_ribbon": true
@@ -63,7 +96,8 @@
     "BrowserBridge.send_calls": 0,
     "engine.api_send_calls": 0,
     "keyword_plan_enabled": false,
-    "execution_schedule_count": 0
+    "saved_plan_snapshots": 2,
+    "legacy_schedule_count": 0
   },
   "sample_note": "样本为明确标注的名称匹配占位文本，并非任何平台实际回答；统计数字不能作为平台评估证据。"
 }

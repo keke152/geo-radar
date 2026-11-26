@@ -1,0 +1,628 @@
+/* The workbench uses one palette across navigation, data and controls. */
+:root {
+  --workspace-font: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  --space-base: #10161f;
+  --space-panel: #171f2c;
+  --space-raised: #1d2837;
+  --space-text: #edf2f8;
+  --space-muted: #adbbce;
+  --space-accent: #9bc6ff;
+  --workspace-nav: #151d28;
+  --workspace-inset: #121b27;
+  --workspace-stroke: #2d3a4d;
+  --workspace-rule: #263345;
+  --workspace-subtle: #8fa1b9;
+  --workspace-selection: #263e5a;
+  --client-accent: var(--space-accent);
+  --neutral-panel: var(--space-panel);
+  --neutral-inset: var(--workspace-inset);
+  --line: var(--workspace-stroke);
+}
+
+body {
+  font-family: var(--workspace-font);
+}
+
+body:not(.landing-view) {
+  background: var(--space-base);
+  color: var(--space-text);
+  font: 14px/1.6 var(--workspace-font);
+}
+
+body:not(.landing-view) .content {
+  background: var(--space-base);
+  scrollbar-color: #3c4d63 transparent;
+}
+
+body > aside,
+body:not(.landing-view) > main > header,
+.client-statusbar {
+  background: var(--workspace-nav);
+  border-color: var(--workspace-stroke);
+}
+
+body > aside .logo-mark,
+.brand-monogram {
+  color: var(--space-accent);
+  background: var(--workspace-selection);
+  border-color: #466079;
+  box-shadow: none;
+}
+
+body > aside > nav > a,
+body > aside > nav > a > span {
+  color: var(--space-muted);
+  font-size: 13px;
+}
+
+body > aside > nav > a:hover {
+  background: var(--space-raised);
+}
+
+body > aside > nav > a.active,
+body > aside > nav > a.active:hover {
+  background: var(--workspace-selection);
+  color: var(--space-accent);
+}
+
+body > aside > nav > a.active > span {
+  color: #cde1ff;
+}
+
+body > aside > nav > a.active::before {
+  background: var(--space-accent);
+  box-shadow: none;
+}
+
+.workspace-project #project-open {
+  background: var(--workspace-inset);
+  border-color: var(--workspace-stroke);
+}
+
+body:not(.landing-view) .page-heading {
+  gap: 12px 20px;
+  margin-bottom: 20px;
+}
+
+body:not(.landing-view) .page-heading h1 {
+  color: var(--space-text);
+  font-size: clamp(21px, 2.2vw, 26px);
+  line-height: 1.25;
+  letter-spacing: 0;
+}
+
+body:not(.landing-view) .page-heading .muted {
+  margin-top: 5px;
+  color: var(--space-muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+body:not(.landing-view) .panel-head h2,
+body:not(.landing-view) .dashboard-card h3 {
+  color: var(--space-text);
+  font-size: 16px;
+  font-weight: 650;
+}
+
+body:not(.landing-view) .panel-head p,
+.dashboard-card p {
+  color: var(--space-muted);
+  font-size: 12px;
+}
+
+:is(.panel, .platform-card, .document-card, .insight-toolbar, .client-summary, .dashboard-card, .metrics article) {
+  background: var(--space-panel);
+  border-color: var(--workspace-stroke);
+  box-shadow: none;
+}
+
+.client-task-toolbar,
+.platform-tabs,
+.dashboard-tabs,
+.dashboard-day-picker,
+.dashboard-day-detail,
+.snapshot-plan {
+  background: var(--workspace-inset);
+  border-color: var(--workspace-stroke);
+}
+
+.platform-tabs button,
+.client-tabs button {
+  color: var(--space-muted);
+  font-size: 12px;
+}
+
+.platform-tabs button[aria-selected=true],
+.dashboard-tabs button[aria-pressed=true] {
+  background: var(--workspace-selection);
+  color: #d2e5ff;
+}
+
+.platform-tabs button[aria-selected=true] {
+  box-shadow: inset 0 -2px var(--space-accent);
+}
+
+.btn,
+.header-right .btn {
+  background: var(--space-raised);
+  border-color: #3b4d64;
+  color: #e3ecfa;
+  box-shadow: none;
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.btn:hover,
+.header-right .btn:hover {
+  background: #2a3a50;
+  border-color: #607997;
+}
+
+.btn.primary {
+  background: var(--space-accent);
+  border-color: var(--space-accent);
+  color: #142135;
+  box-shadow: none;
+  font-weight: 650;
+}
+
+.btn.primary:hover {
+  background: #b5d6ff;
+  border-color: #b5d6ff;
+  color: #142135;
+}
+
+.btn.danger {
+  background: #322531;
+  border-color: #694657;
+  color: #ffc4cb;
+}
+
+.btn.small,
+.client-task-panel .row-actions .btn {
+  font-size: 11px;
+}
+
+body:not(.landing-view) :is(input:not([type=checkbox]):not([type=radio]), textarea, select),
+dialog :is(input:not([type=checkbox]):not([type=radio]), textarea, select) {
+  background: var(--workspace-inset);
+  border-color: #3a4b62;
+  color: var(--space-text);
+  font-size: 13px;
+}
+
+body:not(.landing-view) :is(input, textarea, select):focus {
+  border-color: var(--space-accent);
+  box-shadow: 0 0 0 3px #9bc6ff16;
+}
+
+body :is(button, a, input, select, textarea, summary):focus-visible {
+  outline-color: var(--space-accent);
+}
+
+body:not(.landing-view) :is(.record-filters, .record-time-filters, .keyword-mentions-controls, .insight-controls) label {
+  color: #c9d5e5;
+  font-size: 12px;
+}
+
+body:not(.landing-view) :is(form label, .field-label, .check, .radio) {
+  font-size: 13px;
+}
+
+select option {
+  background: var(--space-panel);
+  color: var(--space-text);
+}
+
+/* Some previous light-theme rules target every table header, including row headers. */
+body:not(.landing-view) table thead th {
+  background: var(--space-raised);
+  color: #c8d6e8;
+  border-color: var(--workspace-stroke);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+body:not(.landing-view) table tbody :is(th, td) {
+  background: transparent;
+  border-color: var(--workspace-rule);
+  color: #e0e9f6;
+  font-size: 13px;
+}
+
+body:not(.landing-view) table tbody tr:hover {
+  background: #1c2837;
+}
+
+body:not(.landing-view) table tbody small {
+  color: var(--space-subtle);
+  font-size: 11px;
+}
+
+.client-task-panel td,
+#results .task-table td {
+  padding-block: 11px;
+}
+
+#results .task-table :is(td, th):nth-child(4) {
+  font-variant-numeric: tabular-nums;
+}
+
+#recent-tasks,
+#task-list {
+  container: task-records / inline-size;
+}
+
+#recent-tasks .workbench-task-table,
+#task-list .workbench-task-table {
+  min-width: 0;
+}
+
+.workbench-task-table td {
+  overflow-wrap: anywhere;
+}
+
+.workbench-task-table time {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+@container task-records (max-width: 640px) {
+  .workbench-task-table,
+  .workbench-task-table tbody {
+    display: block;
+  }
+
+  .workbench-task-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .workbench-task-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr);
+    grid-template-areas: "question question" "platform status" "time actions";
+    align-items: start;
+    gap: 6px 12px;
+    padding: 12px;
+    border-top: 1px solid var(--workspace-rule);
+  }
+
+  #recent-tasks .workbench-task-table td,
+  #task-list .workbench-task-table td {
+    min-width: 0;
+    max-width: none;
+    width: auto;
+    padding: 0;
+    border: 0;
+  }
+
+  .workbench-task-table td:nth-child(1) { grid-area: platform; }
+  .workbench-task-table td:nth-child(2) { grid-area: question; font-weight: 550; }
+  .workbench-task-table td:nth-child(3) { grid-area: status; }
+  .workbench-task-table td:nth-child(4) { grid-area: time; align-self: center; }
+  .workbench-task-table td:nth-child(5) { grid-area: actions; }
+
+  .workbench-task-table .keyword { max-width: none; }
+  .workbench-task-table .row-actions { justify-content: flex-end; }
+  .workbench-task-table td .pill { white-space: normal; }
+}
+
+
+.records-feedback,
+.insights-feedback,
+.client-task-footer,
+.keyword-mentions-status {
+  color: var(--space-muted);
+  font-size: 12px;
+}
+
+#insights .insight-metrics article {
+  border-top: 1px solid var(--workspace-stroke);
+}
+
+#insights .insight-metrics article:nth-child(2) strong {
+  color: var(--space-accent);
+}
+
+.insight-metrics strong,
+.client-summary strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.insight-scope-note,
+.notice:not(.amber),
+.task-measurement {
+  background: var(--workspace-inset);
+  border-color: var(--workspace-stroke);
+}
+
+.insight-question-table tbody tr > th {
+  line-height: 1.55;
+}
+
+.insight-question-table .insight-question-result {
+  border-color: #425875;
+  background: var(--workspace-raised);
+  color: #d5e5fb;
+  font-size: 11px;
+}
+
+.insight-question-table .insight-question-result:hover {
+  background: var(--workspace-selection);
+}
+
+.insight-question-table .insight-question-result.has-brand {
+  background: #1d3a36;
+  border-color: #3c695e;
+  color: #b4ecdb;
+}
+
+.insight-question-no-record {
+  color: var(--workspace-subtle);
+  font-size: 11px;
+}
+
+.insight-question-panel td .insight-question-mobile-platform {
+  color: var(--space-muted);
+}
+
+.keyword-mentions-controls {
+  margin-top: 8px;
+}
+
+.keyword-mentions-table {
+  border-color: var(--workspace-stroke);
+  background: var(--workspace-inset);
+  scrollbar-color: #3c4d63 transparent;
+}
+
+.keyword-mentions-table table {
+  margin: 0;
+  min-width: 0;
+  table-layout: fixed;
+}
+
+.keyword-mentions-table thead th:first-child { width: 24%; }
+.keyword-mentions-table thead th:nth-child(2) { width: 15%; }
+.keyword-mentions-table thead th:nth-child(3) { width: 13%; }
+
+.keyword-mentions-table :is(th, td) {
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
+}
+
+.keyword-mentions-platforms {
+  gap: 5px 6px;
+}
+
+.keyword-mentions-platforms > span {
+  display: inline-flex;
+  gap: 4px;
+  padding: 2px 7px;
+  background: var(--space-raised);
+  border-radius: 5px;
+  color: var(--space-muted);
+  font-size: 11px;
+}
+
+.keyword-mentions-settings {
+  border-color: var(--workspace-rule);
+}
+
+dialog {
+  background: var(--space-panel);
+  color: var(--space-text);
+  border-color: #435775;
+  font-size: 14px;
+}
+
+dialog .modal-head,
+.client-composer .modal-head {
+  background: var(--space-raised);
+  border-color: var(--workspace-stroke);
+}
+
+dialog .modal-head h2 {
+  font-size: 17px;
+}
+
+.prompt-box {
+  background: var(--workspace-inset);
+  border-color: var(--workspace-stroke);
+  line-height: 1.65;
+}
+
+@media (max-width: 650px) {
+  body > aside > nav > a > span { font-size: 10px; }
+  body:not(.landing-view) .page-heading .muted { max-width: none; }
+}
+
+@media (max-width: 420px) {
+  .client-tabs { flex-wrap: wrap; gap: 2px 10px; }
+}
+
+/* Readable data labels and source text at both desktop and compact widths. */
+body:not(.landing-view) :is(.platform-card, .document-card, .snapshot-plan) :is(p, small),
+#insights .insight-metrics :is(label, small),
+#insights :is(.dashboard-chart-legend, .dashboard-day-control),
+:is(#batch-platforms, #schedule-platforms) .platform-choice small {
+  color: var(--space-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+body:not(.landing-view) :is(.task-note, .task-measurement small, .notice span) {
+  color: var(--space-muted);
+  line-height: 1.55;
+}
+
+.insights-platform-summary {
+  container: platform-summary / inline-size;
+}
+
+#insights-platform-table .insight-table {
+  min-width: 0;
+}
+
+#insights-platform-table tr > :first-child {
+  padding-left: 20px;
+}
+
+#insights-platform-table .insight-table tbody th small {
+  display: block;
+  margin-top: 2px;
+}
+
+#insights-platform-table tbody th {
+  text-align: left;
+  font-weight: 500;
+}
+
+#insights-platform-table :is(th, td) {
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+#insights-platform-table td {
+  font-variant-numeric: tabular-nums;
+}
+
+.insight-cell-label {
+  display: none;
+}
+
+@container platform-summary (max-width: 620px) {
+  #insights-platform-table .insight-table,
+  #insights-platform-table .insight-table tbody {
+    display: block;
+  }
+
+  #insights-platform-table .insight-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  #insights-platform-table .insight-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px 12px;
+    padding: 12px 14px;
+    border-top: 1px solid var(--workspace-rule);
+  }
+
+  #insights-platform-table tbody tr > :is(td, th) {
+    width: auto;
+    padding: 0;
+    border: 0;
+  }
+
+  #insights-platform-table .insight-table tbody tr > :first-child {
+    padding: 0;
+  }
+
+  #insights-platform-table tbody th,
+  #insights-platform-table tbody td:last-child {
+    grid-column: 1 / -1;
+  }
+
+  #insights-platform-table .insight-cell-label {
+    display: block;
+    color: var(--space-muted);
+    font-size: 11px;
+    line-height: 1.5;
+  }
+
+  #insights-platform-table td:last-child .insight-cell-label {
+    display: inline;
+    margin-right: 7px;
+  }
+}
+
+@media (max-width: 650px) {
+  body:not(.landing-view) .page-heading .muted {
+    line-height: 1.5;
+  }
+
+  body:not(.landing-view) .client-tabs button {
+    min-height: 36px;
+  }
+
+  body:not(.landing-view) .dashboard-tabs button {
+    padding-inline: 3px;
+    line-height: 1.4;
+  }
+}
+
+#schedule-list-heading {
+  scroll-margin-top: 16px;
+}
+
+#modal .task-detail-question {
+  margin: 0 0 8px;
+  color: var(--space-text);
+  font-size: 17px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+#modal .task-detail-meta {
+  margin-top: 0;
+}
+
+#modal .task-evidence-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+#modal .task-copy-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+
+#modal .task-measurement summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+
+#modal .task-evidence-head label {
+  margin: 0;
+}
+
+#modal :is(.task-copy-feedback:empty, .record-answer-feedback:empty) {
+  display: none;
+}
+
+#modal .task-copy-feedback {
+  margin: 4px 0;
+  font-size: 12px;
+  color: var(--space-text);
+}
+
+#home .landing-capability h2 {
+  margin-top: 0;
+}
+
+#home :is(.map-instructions, .landing-footer small) {
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+#home .landing-footer {
+  flex-wrap: wrap;
+  gap: 10px 20px;
+}

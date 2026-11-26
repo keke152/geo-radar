@@ -15,7 +15,6 @@
   const cached=state.lastSuccess?' 页面保留上次数据，服务恢复后会自动更新。':'';
   set('connection-banner-message',message+cached);
   set('service-state',offline?'服务已断开':'数据读取失败');set('landing-service',offline?'本地服务未连接':'工作台数据待刷新');
-  set('geo-selected-status','连接状态暂不可用，请重连后刷新。');
   const pause=document.getElementById('pause-button');if(pause)pause.disabled=true;
  }
  function connected(){
