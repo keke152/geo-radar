@@ -8,9 +8,10 @@ from fastapi import FastAPI,HTTPException,Request,UploadFile,File,Query
 from fastapi.responses import FileResponse,JSONResponse,Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel,Field
+from content_api import router as content_router
 from config import (ROOT,VERSION,APP_NAME,PLATFORMS,supported_channels,
                     PLATFORM_BATCH_QUESTION_LIMIT,PLATFORM_SCHEDULE_QUESTION_LIMIT)
-from storage import init,db,get_meta,set_meta,records,ident,now,update_task
+from storage import init,db,get_meta,set_meta,records,ident,now,update_task,get_web_verification_holds,clear_web_verification,resume_web_dispatch
 from domain import make_prompt,analyze,brand_hint,public_pack
 from engine import Runner,create_batch
 import engine
@@ -18,20 +19,21 @@ from browser_bridge import NeedsSetup
 from insights import build_insights,eligibility,insight_prompts,markdown_report,measurement
 from daily_report import daily_report_date,read_daily_report,save_daily_notes
 from queries import query_tasks,daily_budget,TASK_GROUPS
-from responses import automatic_verification
+from responses import automatic_verification,incomplete_notice
 from desktop_service import service_status
 import keyword_planner
-from keyword_mentions import keyword_mentions_report,save_keyword_mention_terms
+from keyword_mentions import keyword_day_prompts,keyword_mentions_report,save_keyword_mention_terms
 import platform_planner
 import record_archive
 from record_export import build_xlsx
-from projects import project_scope,project_home,list_projects,read_active,new_project,set_active
+from projects import project_scope,project_home,list_projects,read_active,read_project,new_project,set_active
 from datetime import date
 from urllib.parse import quote
 
 runner=Runner()
 active_project_id='default'
 project_requests=0
+browser_requests=0
 project_switching=False
 
 def worker_enabled():return os.getenv('JUNHE_DISABLE_WORKER')!='1'
@@ -54,6 +56,7 @@ async def lifespan(app):
 
 app=FastAPI(title=APP_NAME,version=VERSION,lifespan=lifespan)
 app.mount('/static',StaticFiles(directory=ROOT/'static'),name='static')
+app.include_router(content_router)
 
 def project_changed():
  return {'code':'PROJECT_CHANGED','message':'当前项目已在另一个窗口切换。请重新加载工作台后继续。','active_project_id':active_project_id}
@@ -63,7 +66,7 @@ def project_error(detail,status):
 
 @app.middleware('http')
 async def local_mutations(request:Request,call_next):
- global project_requests
+ global project_requests,browser_requests
  # Origin is only meaningful after Host is trusted: arbitrary DNS names must
  # not become local origins merely because they resolve to the loopback server.
  hosts=request.headers.getlist('host')
@@ -75,6 +78,11 @@ async def local_mutations(request:Request,call_next):
   if request.headers.get('x-workspace-request')!='junhe-local' or (origin and origin!=str(request.base_url).rstrip('/')):
    return Response('请从本机工作台执行操作',status_code=403)
  path=request.url.path
+ mode=os.getenv('GEO_SERVER_MODE')
+ if mode=='preview' and request.method not in ('GET','HEAD','OPTIONS'):
+  return project_error('当前为服务器预览，已关闭写入和任务执行。',403)
+ if mode=='api' and path=='/api/platform-browser/resume':
+  return project_error('服务器处于 API 模式，启用专用网页需在服务器桌面以 --web 模式运行。',409)
  scoped=path.startswith('/api/') and path not in ('/api/health','/api/projects') and not path.startswith('/api/projects/')
  if scoped:
   project_headers=request.headers.getlist('x-workspace-project')
@@ -88,11 +96,20 @@ async def local_mutations(request:Request,call_next):
    return project_error(project_changed(),409)
   if project_switching:
    return project_error('正在切换项目，请稍候。',409)
+  manual_batch=request.method=='POST' and path.rstrip('/') in ('/api/platform-batches','/api/batches')
+  browser_operation=manual_batch or path.startswith('/api/platforms/') or bool(re.fullmatch(r'/api/tasks/[^/]+/(capture(?:-diagnostics)?|verify|diagnose)',path))
+  if browser_operation and runner.web_closing:return project_error('正在关闭专用网页，请稍候。',409)
   project_requests+=1
+  browser_requests+=browser_operation
+  limits=runner.limits
+  if limits and browser_operation:limits.operators+=1
   try:
    with project_scope(pid):response=await call_next(request)
    response.headers['X-Workspace-Project']=pid
-  finally:project_requests-=1
+  finally:
+   project_requests-=1
+   browser_requests-=browser_operation
+   if limits and browser_operation:limits.operators-=1
  else:response=await call_next(request)
  if request.url.path=='/' or request.url.path.startswith(('/static/','/api/')):
   response.headers['Cache-Control']='no-store, max-age=0'
@@ -104,7 +121,7 @@ def home():return FileResponse(ROOT/'static/index.html')
 @app.get('/api/health')
 async def health():
  with project_scope(active_project_id):
-  return {'service':'ai-geo-workspace','status':'ok','version':VERSION,'scheduler_timezone':'Asia/Shanghai','queue':runner.snapshot(),'desktop':service_status(),'active_project_id':active_project_id}
+  return {'service':'ai-geo-workspace','status':'ok','version':VERSION,'server_mode':os.getenv('GEO_SERVER_MODE',''),'scheduler_timezone':'Asia/Shanghai','queue':runner.snapshot(),'desktop':service_status(),'active_project_id':active_project_id}
 
 def project_view(row):
  return {'id':row['id'],'name':row['title'],'created_at':row['created_at'],
@@ -142,12 +159,12 @@ async def activate_project(pid:str,request:Request):
  if request.headers.getlist('x-workspace-project')!=[active_project_id]:
   raise HTTPException(409,project_changed())
  if project_switching:raise HTTPException(409,'正在切换项目，请稍候。')
- row=next((item for item in list_projects() if item['id']==pid),None)
- if not row:raise HTTPException(404,'未找到该项目')
+ try:row=read_project(pid)
+ except (KeyError,ValueError) as exc:raise HTTPException(404,'未找到该项目') from exc
  if pid==active_project_id:return {'active_project_id':pid,'project':project_view(row)}
  if not (project_home(pid)/'workspace.sqlite3').is_file():
   raise HTTPException(409,'目标项目数据库不存在，请检查数据目录。')
- if project_requests or runner.current or any(runner.busy(platform) for platform in PLATFORMS):
+ if project_requests or runner.web_closing or runner.current or any(runner.busy(platform) for platform in PLATFORMS):
   raise HTTPException(409,'当前项目还有正在执行的任务或操作，请等它完成后再切换。')
 
  previous_id,previous_runner=active_project_id,runner
@@ -202,7 +219,7 @@ def bootstrap():
  for task in tasks[:150]:
   table.append({**{k:v for k,v in task.items() if k not in ('prompt','answer')},'answer_preview':task['answer'][:120],'metrics':json.loads(task['metrics'])})
  with db() as c:notice=c.execute("SELECT value FROM meta WHERE key='scheduler_notice'").fetchone()
- return {'version':VERSION,'active_project_id':active_project_id,'client_counts':{group:sum(not states or t['status'] in states for t in tasks) for group,states in TASK_GROUPS.items()},
+ return {'version':VERSION,'server_mode':os.getenv('GEO_SERVER_MODE',''),'active_project_id':active_project_id,'client_counts':{group:sum(not states or t['status'] in states for t in tasks) for group,states in TASK_GROUPS.items()},
          'profile':get_meta('profile'),'settings':get_meta('settings'),'desktop':service_status(),'platforms':[platform_view(pid) for pid in PLATFORMS],
          'documents':records('documents'),'keywords':records('keywords'),'tasks':table,'schedules':records('schedules'),
          'platform_keywords':platform_planner.list_keywords()['items'],'platform_schedules':platform_planner.list_schedules()['items'],
@@ -392,6 +409,7 @@ class PlatformPlan(BaseModel):
 
 class PlatformSchedulePreview(PlatformPlan):
  count_per_platform:int=Field(default=1,ge=1,le=PLATFORM_SCHEDULE_QUESTION_LIMIT)
+ cadence:Literal['fixed','rotation']='fixed'
 
 class PlatformKeyword(BaseModel):
  model_config={'extra':'forbid'}
@@ -413,10 +431,16 @@ class PlatformItems(BaseModel):
 class PlatformBatch(PlatformItems):
  request_key:str=Field(min_length=8,max_length=120)
 
+class ScheduleRotation(BaseModel):
+ model_config={'extra':'forbid'}
+ topic:str=Field(min_length=1,max_length=160)
+ goal:Literal['source_audit','discovery','brand_check']|None=None
+
 class PlatformSchedule(PlatformItems):
  items:list[PlatformKeyword]=Field(min_length=1,max_length=PLATFORM_SCHEDULE_QUESTION_LIMIT*len(PLATFORMS))
  time:str
  enabled:bool=False
+ rotation:ScheduleRotation|None=None
 
 class PlatformScheduleState(BaseModel):
  model_config={'extra':'forbid'}
@@ -439,8 +463,13 @@ class KeywordMentionTerms(BaseModel):
  terms:list[str]=Field(max_length=50)
 
 @app.get('/api/keyword-mentions')
-def keyword_mentions(days:int=Query(30,ge=0,le=90),platform:str='all'):
- return planner_result(lambda:keyword_mentions_report(days,platform))
+def keyword_mentions(days:int=30,platform:str='all',report_date:str|None=Query(None,alias='date')):
+ return planner_result(lambda:keyword_mentions_report(days,platform,report_date=report_date))
+
+@app.get('/api/keyword-mentions/prompts')
+def keyword_mentions_prompts(report_date:str=Query(alias='date'),platform:str='all',
+                             page:int=Query(1,ge=1),page_size:int=Query(8,ge=1,le=100)):
+ return planner_result(lambda:keyword_day_prompts(report_date,platform,page,page_size))
 
 @app.put('/api/keyword-mentions/terms')
 def keyword_mention_terms(body:KeywordMentionTerms):
@@ -477,7 +506,7 @@ def platform_prompt_preview(body:PlatformItems):
 @app.post('/api/platform-batches')
 def platform_batch(body:PlatformBatch):
  def create_items():
-  result=engine.create_targeted_batch([item.model_dump() for item in body.items],body.mode,body.request_key,body.conversation_mode)
+  result=engine.create_targeted_batch([item.model_dump() for item in body.items],body.mode,body.request_key,body.conversation_mode,resume_web=True)
   if not get_meta('settings')['paused']:runner.block_unready()
   with db() as c:waiting=c.execute("SELECT count(*) FROM tasks WHERE batch_id=? AND status='waiting_setup'",(result['batch_id'],)).fetchone()[0]
   return {**result,'waiting_setup':waiting,'queue':runner.snapshot(),'routing':'per_platform'}
@@ -490,9 +519,45 @@ def platform_schedule_preview(body:PlatformSchedulePreview):
 @app.get('/api/platform-schedules')
 def platform_schedule_list():return platform_planner.list_schedules()
 
+@app.post('/api/platforms/{pid}/resume-schedule/{sid}/{day}')
+async def resume_schedule_connection(pid:str,sid:str,day:str,count:int=Query(ge=1,le=30)):
+ from datetime import datetime
+ if os.getenv('GEO_SERVER_MODE')!='web' or pid not in PLATFORMS:
+  raise HTTPException(409,'仅云端网页模式可继续本次计划。')
+ cfg=get_meta('platform:'+pid)
+ if (cfg['channel']!='web' or not cfg['ready'] or runner.busy(pid) or
+     runner.browser.current_page(pid) is None or pid in get_web_verification_holds() or
+     (runner.limits and pid in runner.limits.protected)):
+  raise HTTPException(409,'请先处理原对话，登录并保存该平台的连接。')
+ try:state=await runner.browser.inspect(pid,cfg,strict_guard=True)
+ except NeedsSetup as exc:raise HTTPException(409,str(exc)) from exc
+ if (state.get('needs_user_action') or not state.get('composer_editable') or
+     not state.get('composer_empty') or state.get('generation_active') is not False):
+  raise HTTPException(409,'请先检查登录、验证、回答和输入框草稿。')
+ with db() as c:
+  c.execute('BEGIN IMMEDIATE')
+  if (day!=datetime.now(platform_planner.CST).date().isoformat() or
+      not c.execute("SELECT 1 FROM platform_schedules WHERE id=? AND enabled=1 AND last_day=?",(sid,day)).fetchone()):
+   raise HTTPException(409,'仅能继续今天已启用的计划。请刷新计划清单。')
+  if pid in get_web_verification_holds(c) or runner.busy(pid):
+   raise HTTPException(409,'平台正在执行或等待验证，请稍后再试。')
+  ids=platform_planner.pending_connection_ids(c,sid,day,pid).get(pid,[])
+  if len(ids)!=count:raise HTTPException(409,'任务数量已变化，请刷新后核对。')
+  c.executemany("UPDATE tasks SET status='queued',note='',updated_at=? WHERE id=?",[(now(),tid) for tid in ids])
+ return {'resumed':count,'message':f'已将 {count} 条原任务放回队列，仍遵循队列暂停设置。'}
+
+@app.get('/api/platform-schedules/{sid}/next')
+def next_schedule_preview(sid:str):return planner_result(lambda:platform_planner.preview_next_rotation(sid))
+
 @app.post('/api/platform-schedules')
 def platform_schedule_add(body:PlatformSchedule):
- return planner_result(lambda:platform_planner.save_schedule(body.time,[item.model_dump() for item in body.items],body.mode,body.conversation_mode,body.enabled))
+ rotation=body.rotation.model_dump(exclude_none=True) if body.rotation else None
+ return planner_result(lambda:platform_planner.save_schedule(body.time,[item.model_dump() for item in body.items],
+  body.mode,body.conversation_mode,body.enabled,rotation=rotation))
+
+@app.put('/api/platform-schedules/{sid}/rotation')
+def platform_schedule_rotation(sid:str,body:ScheduleRotation):
+ return planner_result(lambda:platform_planner.set_schedule_rotation(sid,body.model_dump(exclude_none=True)))
 
 @app.put('/api/platform-schedules/{sid}')
 def platform_schedule_enable(sid:str,body:PlatformScheduleState):
@@ -534,7 +599,7 @@ async def configure_platform(pid:str,body:PlatformConfig):
   if not inspection['composer_found'] or not inspection['composer_editable']:raise HTTPException(409,'尚未保存：没有找到可编辑输入框，请使用“定位输入框”或重新标定。')
   if value['send_button'] and not inspection['send_found']:raise HTTPException(409,'尚未保存：'+inspection.get('controls',{}).get('send_button',{}).get('message','未找到发送按钮')+'。请重新识别，或明确选择平台支持的发送快捷键。')
   if value['send_button'] and inspection.get('controls',{}).get('send_button',{}).get('normalized'):value['send_button']=inspection['controls']['send_button']['selector']
-  if value['new_chat_selector'] and not inspection['new_chat_found']:raise HTTPException(409,'尚未保存：新对话按钮已失效，请重新标定。')
+  if value['new_chat_selector'] and not inspection['new_chat_found'] and not inspection.get('fresh_chat_ready'):raise HTTPException(409,'尚未保存：新对话按钮已失效，请重新标定。')
  set_meta('platform:'+pid,{'id':pid,**value})
  core_ready=bool(value['composer'] and (value['send_button'] or value['send_key']))
  if not value['new_chat_selector']:missing.append('新对话按钮（搜索检查需要）')
@@ -543,6 +608,34 @@ async def configure_platform(pid:str,body:PlatformConfig):
  if enabled and not value['new_chat_selector']:message+='；搜索检查还需标定新对话按钮'
  return {'message':message,'saved_at':now(),'config':value,
          'readiness':{'enabled':enabled,'core_ready':core_ready,'visibility_ready':enabled and bool(value['new_chat_selector']),'missing':missing},'inspection':inspection}
+@app.post('/api/platform-browser/close-all')
+async def close_platform_browsers():
+ if runner.web_closing or browser_requests:raise HTTPException(409,'还有专用网页操作正在进行，请稍后再关闭。')
+ if runner.active_web:raise HTTPException(409,'还有网页任务正在执行，请等当前任务完成后再关闭。')
+ runner.web_closing=True
+ try:
+  try:await asyncio.wait_for(runner.browser.check_platform_drafts(),timeout=8)
+  except NeedsSetup as exc:raise HTTPException(409,str(exc)) from exc
+  except TimeoutError as exc:raise HTTPException(409,'未能确认专用网页是否有草稿，请检查后再关闭。') from exc
+  set_meta('web_dispatch_paused',True)
+  targets=tuple(runner.browser.contexts)
+  results=await asyncio.gather(*(asyncio.wait_for(runner.browser.close(pid,strict=True),timeout=8) for pid in targets),return_exceptions=True)
+  failed=[PLATFORMS[pid]['name'] for pid,result in zip(targets,results) if isinstance(result,BaseException)]
+  closed=len(targets)-len(failed)
+  message=f'已关闭 {closed} 个平台的专用网页。' if targets else '当前没有打开的专用网页。'
+  if failed:message+='未能关闭：'+'、'.join(failed)+'。可再次尝试。'
+  return {'closed':closed,'message':message+'网页任务已暂停，可在平台页恢复。'}
+ finally:runner.web_closing=False
+
+@app.post('/api/platform-browser/resume')
+async def resume_platform_browsers():
+ if runner.web_closing:raise HTTPException(409,'正在关闭专用网页，请稍候。')
+ with db() as c:resume_web_dispatch(c)
+ message='网页任务已恢复，待执行任务可自动打开专用网页。'
+ if get_meta('settings')['paused']:message='网页暂停已解除。总队列仍暂停，计划不会入队。'
+ elif not runner.snapshot()['queued']:message='已允许网页发送。没有排队中的任务，待连接任务需在登录后单独继续。'
+ return {'message':message}
+
 class Pick(BaseModel):
  kind:str=Field(default='',max_length=40)
  config:PlatformConfig|None=None
@@ -561,8 +654,26 @@ async def platform_action(pid:str,action:str,body:Pick|None=None):
  if pid not in PLATFORMS:raise HTTPException(404,'平台不存在')
  if runner.busy(pid):raise HTTPException(409,'该平台正在执行任务，请等待完成后再标定；其他平台不受影响')
  try:
+  if action=='verification-resume':
+   async with runner.browser.platform_locks.setdefault(pid,asyncio.Lock()):
+    hold=get_web_verification_holds().get(pid)
+    if not hold:return {'resumed':False,'message':'该平台网页队列当前无需恢复。'}
+    result=await runner.browser.inspect(pid,get_meta('platform:'+pid),strict_guard=True)
+    if result.get('needs_user_action'):raise HTTPException(409,result['message'])
+    if not result['open'] or result.get('code')!='ready' or not result.get('composer_editable'):
+     raise HTTPException(409,'请打开平台专用窗口并完成验证，回到可以输入问题的对话页后重新检查。')
+    if result.get('composer_empty') is not True:
+     raise HTTPException(409,'专用窗口还有未发送内容，请先保留或处理草稿，再继续队列。')
+    if hold.get('code')=='new_chat_blocked' and not result.get('fresh_chat_ready') and not result.get('controls',{}).get('new_chat_selector',{}).get('enabled'):
+     raise HTTPException(409,'新对话入口仍不可用，请先关闭遮挡它的弹窗或在连接向导重新识别。')
+    resumed=clear_web_verification(pid)
+   return {'resumed':resumed,'message':'页面检查通过，网页队列已恢复。已发送的问题可从原会话重新采集。'}
+  if action=='check-new-chat' and pid=='doubao':
+   cfg=body.config.model_dump() if body and body.config else get_meta('platform:'+pid)
+   return await runner.browser.check_doubao_chat(cfg)
   if action=='connect':
    await runner.browser.connect(pid)
+   if runner.limits:runner.limits.retain(pid,runner.browser.contexts.get(pid))
    state=runner.browser.connection_state(pid)
    cfg=get_meta('platform:'+pid)
    message='已恢复专用Edge和原登录资料。已保存的标定规则仍在，请检查登录和控件。旧的待配置任务需在记录中继续排队，不必重复创建。' if cfg['ready'] and state.get('profile_saved') else '已打开专用Edge窗口。请切换到该窗口，由本人完成登录，然后回到这里继续标定。'
@@ -605,7 +716,7 @@ class Batch(BaseModel):
 def batch(body:Batch):
  if len(set(body.platforms))>1:raise HTTPException(422,'请使用分平台关键词方案，不能将同一问题统一分发')
  try:
-  result=create_batch(body.keywords,body.platforms,body.mode,body.request_key,body.conversation_mode)
+  result=create_batch(body.keywords,body.platforms,body.mode,body.request_key,body.conversation_mode,resume_web=True)
   if not get_meta('settings')['paused']:runner.block_unready()
   with db() as c:waiting=c.execute("SELECT count(*) FROM tasks WHERE batch_id=? AND status='waiting_setup'",(result['batch_id'],)).fetchone()[0]
   return {**result,'waiting_setup':waiting,'queue':runner.snapshot()}
@@ -654,12 +765,19 @@ async def verify_capture(tid:str):
  except NeedsSetup as exc:raise HTTPException(409,str(exc)) from exc
  except Exception as exc:raise HTTPException(409,'此次采集未完成，原记录保留，没有重新发送问题；请检查原会话是否可访问') from exc
  verified,reason=automatic_verification(result)
- if not verified:return {'verified':False,'message':reason+'；原记录已保留，没有重新发送问题','answer_length':len(result['answer'])}
- metrics={**task['metrics'],**analyze(result['answer'],get_meta('profile')),'verification_method':'automatic_dom' if verified else 'unverified',
+ if not verified:return {'verified':False,'message':(result.get('capture_issue') or reason)+'；原记录已保留，没有重新发送问题','answer_length':len(result['answer'])}
+ metrics={**task['metrics'],**analyze(result['answer'],get_meta('profile')),'verification_method':'automatic_dom',
           'verification_note':reason,'answer_matched_to_prompt':result.get('matched',False),'conversation_url':result['conversation_url'],
           'source_links':result.get('links',[]),'capture_evidence':{key:result.get(key) for key in ('association','done','busy','stable','later_turns')}}
- update_task(tid,answer=result['answer'],metrics=json.dumps(metrics,ensure_ascii=False),status='completed' if verified else 'needs_review',reviewed=int(verified),
-             screenshot=result.get('screenshot') or task['screenshot'],note=reason+'；此次只重新采集，原问题未重发')
+ metrics.pop('page_guard_code',None)
+ # A person can correct or trash the answer while the browser is loading it.
+ with db() as c:
+  changed=c.execute("""UPDATE tasks SET answer=?,metrics=?,status='completed',reviewed=1,
+      screenshot=?,note=?,updated_at=? WHERE id=? AND deleted_at IS NULL
+      AND updated_at=? AND status=? AND answer=? AND reviewed=?""",
+      (result['answer'],json.dumps(metrics,ensure_ascii=False),result.get('screenshot') or task['screenshot'],
+       reason+'；此次只重新采集，原问题未重发',now(),tid,task['updated_at'],task['status'],task['answer'],task['reviewed'])).rowcount
+  if not changed:raise HTTPException(409,'采集期间记录已更新或移入回收站，请重新查看任务。')
  return {'verified':verified,'message':reason,'answer_length':len(result['answer'])}
 @app.post('/api/tasks/{tid}/diagnose')
 async def diagnose_task(tid:str):
@@ -670,6 +788,7 @@ async def diagnose_task(tid:str):
  try:
   if runner.browser.current_page(pid) is None:await runner.browser.connect(pid)
   state=await runner.browser.inspect(pid,cfg)
+  if state.get('needs_user_action'):raise NeedsSetup(state['message'])
   sample=await runner.browser.response_snapshot(pid,cfg,task['prompt'])
  except NeedsSetup as exc:raise HTTPException(409,str(exc)) from exc
  except Exception as exc:raise HTTPException(409,'连接检查未完成，请在专用窗口确认网络与登录；本次没有发送问题') from exc
@@ -689,6 +808,7 @@ def review(tid:str,body:Review):
  if task['channel']!='web' or task['status'] not in ('sent','needs_review','completed'):raise HTTPException(409,'仅对已发送的网页任务核对回答')
  if body.answer is None or not body.answer.strip():
   raise HTTPException(422,'回答内容不能为空。请先自动采集回答，或粘贴平台完整回答后再保存。')
+ if notice:=incomplete_notice(body.answer):raise HTTPException(422,notice+'。请重新采集或粘贴完整回答。')
  metrics={**task['metrics'],**analyze(body.answer,get_meta('profile')),'brand_hint':brand_hint(task['keyword'],get_meta('profile'))}
  metrics['verification_method']='human'
  update_task(tid,answer=body.answer,status='completed',reviewed=1,metrics=json.dumps(metrics,ensure_ascii=False),note='操作者已核对网页回答；只统计名称/链接出现，不证明被平台永久收录')
@@ -769,14 +889,14 @@ def csv_safe_cell(value):
  return "'"+text if text.lstrip().startswith(('=','+','-','@')) else text
 
 @app.get('/api/export/keyword-mentions.csv')
-def export_keyword_mentions(days:int=Query(30,ge=0,le=90),platform:str='all'):
- report=planner_result(lambda:keyword_mentions_report(days,platform))
+def export_keyword_mentions(days:int=30,platform:str='all',report_date:str|None=Query(None,alias='date')):
+ report=planner_result(lambda:keyword_mentions_report(days,platform,report_date=report_date))
  platforms={pid:entry['name'] for pid,entry in PLATFORMS.items() if platform in ('all',pid)}
  samples=report['samples']
  stream=io.StringIO(newline='')
  writer=csv.writer(stream)
  writer.writerow(['关键词','提及回答数','已核对回答数','提及占比','时间范围',*platforms.values()])
- time_range=f'最近{days}天' if days else '全部时间'
+ time_range=report.get('date') or (f'最近{days}天' if days else '全部时间')
  for item in report['items']:
   matches={entry['id']:entry['mentions'] for entry in item['platforms']}
   count=item['mentions']

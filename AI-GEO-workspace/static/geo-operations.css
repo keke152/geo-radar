@@ -1,0 +1,97 @@
+/* Content observation and handoff. Scoped to the size of the workspace, not the browser. */
+#operations {
+  --go-ink:#edf3fa; --go-soft:#adbed0; --go-blue:#a7ceff; --go-mint:#88dfc0;
+  --go-border:#304053; --go-panel:#18222f; --go-inset:#111a26;
+  container:operations / inline-size; color:var(--go-ink); font-variant-numeric:tabular-nums;
+}
+#operations :is(h2,h3,p) {margin:0;overflow-wrap:anywhere}
+#operations h2 {font-size:16px;font-weight:650;line-height:1.45}
+#operations h3 {font-size:14px;line-height:1.65;font-weight:550}
+#operations :is(p,small,.go-meta) {font-size:12.5px;line-height:1.65;color:var(--go-soft)}
+#operations [data-go-days] {height:35px;padding-block:0;min-width:105px;width:auto}
+#operations .actions .btn {min-height:35px;padding-inline:13px;font-size:13px}
+#operations .go-message {margin-block:10px;color:#ffcf8e}
+#operations .go-message:empty {display:none}
+#operations [aria-busy] {opacity:.55}
+#operations .go-stats {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--go-border);border-radius:12px;background:var(--go-panel);margin-bottom:18px;padding:18px 0}
+#operations .go-stat {display:grid;align-content:start;padding:0 clamp(14px,2cqw,30px);gap:4px;font-size:13px;}
+#operations .go-stat+.go-stat {border-left:1px solid var(--go-border)}
+#operations .go-stat strong {font-weight:620;letter-spacing:-.035em;font-size:clamp(26px,3cqw,35px);line-height:1.28}
+#operations .go-accent strong {color:var(--go-blue)}
+#operations .go-positive strong {color:var(--go-mint)}
+#operations .go-layout {display:grid;align-items:start;grid-template-columns:minmax(0,1fr) clamp(263px,26%,350px);gap:18px}
+#operations .go-side {display:grid;gap:15px;min-width:0}
+#operations :is(.go-next,.go-pipeline,.go-board) {background:var(--go-panel);border:1px solid var(--go-border);border-radius:12px;min-width:0}
+#operations :is(.go-next,.go-pipeline) {padding:19px}
+#operations .go-next {background:linear-gradient(120deg,#183137,#182833);border-color:#345354}
+#operations .go-next .go-eyebrow {color:var(--go-mint);font-size:12px;display:flex;align-items:center;gap:8px;margin-bottom:10px}
+#operations .go-eyebrow span {width:7px;height:7px;background:currentColor;border-radius:50%}
+#operations .go-next h2 {font-size:19px}
+#operations .go-next p {margin:6px 0 16px;color:#c2d4dc}
+#operations .go-next .btn {background:#a5e1cc;border-color:#a5e1cc;color:#102f2a;font-size:13px}
+#operations .go-next .btn:hover {background:#c8f4e2}
+#operations .go-tabs {display:flex;padding:0 19px;gap:clamp(17px,2.5cqw,36px);border-bottom:1px solid var(--go-border)}
+#operations .go-tabs button {margin:0 0 -1px;padding:15px 0 13px;background:none;box-shadow:none;white-space:nowrap;border:0;border-bottom:3px solid transparent;border-radius:0;font:600 14px/1.45 var(--workspace-font);color:var(--go-soft);cursor:pointer}
+#operations .go-tabs button:hover {color:var(--go-ink)}
+#operations .go-tabs button[aria-pressed=true] {color:var(--go-blue);border-bottom-color:var(--go-blue)}
+#operations .go-intro {padding:16px 20px}
+#operations .go-intro p,#operations .go-pipeline p {margin-top:6px}
+#operations .go-intro input {padding-block:0;width:min(190px,50%);height:33px;font-size:13px}
+#operations :is(.go-between,.go-row,.go-pager) {display:flex;align-items:center;justify-content:space-between;gap:12px}
+#operations .go-row {padding:15px 20px;border-top:1px solid var(--go-border)}
+#operations .go-row:hover {background:#1c2939}
+#operations .go-row-body {min-width:0}
+#operations .go-caption {display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;color:var(--go-soft);font-size:12px;margin-bottom:5px}
+#operations .go-caption span {padding:2px 7px;background:#243950;color:#b5d6ff;border-radius:5px;line-height:1.55}
+#operations .go-row h3 {line-height:1.6;margin:5px 0}
+#operations .go-row-actions {display:flex;flex-direction:column;flex-shrink:0;align-items:center;gap:6px}
+#operations .go-link,#operations a:not(.btn) {font-size:12.5px;font-weight:500;color:var(--go-blue);border:none;padding:0;background:none;cursor:pointer}
+#operations :is(.go-link,a:not(.btn)):hover {text-decoration:underline}
+#operations .go-pager {padding:12px 20px;border-top:1px solid var(--go-border);font-size:12px;color:var(--go-soft);flex-wrap:wrap}
+#operations .go-pager input {display:inline-block;width:68px;min-height:30px;padding:3px 4px;text-align:center;font-size:13px}
+#operations .go-pager button+button {margin-left:7px}
+#operations .go-empty {padding:34px 16px 42px;text-align:center}
+#operations .go-empty p {margin:6px auto 12px}
+#operations .go-pipe-states {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:12px 0}
+#operations .go-pipe-states button,#operations .go-guide button {display:grid;justify-items:start;align-content:start;gap:4px;padding:11px 13px;border-radius:8px;border:1px solid #293749;background:var(--go-inset);font-size:12px;color:var(--go-soft);text-align:left;cursor:pointer}
+#operations .go-pipe-states button strong {font-size:20px;color:var(--go-ink);line-height:1.2}
+#operations .go-pipe-states button:is(:hover,[aria-pressed=true]),#operations .go-guide button:hover {border-color:#749ac7;background:#1c3047}
+#operations .go-resume {display:flex;gap:8px;justify-content:space-between;align-items:center;width:100%;background:none;border:0;border-bottom:1px solid var(--go-border);padding:10px 0;font:500 13px/1.5 var(--workspace-font);color:var(--go-ink);text-align:left;overflow-wrap:anywhere;cursor:pointer}
+#operations .go-resume:hover,#operations .go-resume span {color:var(--go-blue)}
+#operations .go-tools {margin-top:14px;flex-wrap:wrap;gap:6px}
+#operations .go-guide {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:0 18px 18px}
+#operations .go-guide button {padding:17px;gap:9px}
+#operations .go-guide span {color:var(--go-blue);width:100%;display:flex;justify-content:space-between}
+#operations .go-guide strong {font-size:15px;color:var(--go-ink);line-height:1.55;overflow-wrap:anywhere}
+#operations .go-notes {font-size:13px;color:var(--go-soft);margin:15px 0 22px}
+#operations .go-notes summary {cursor:pointer}
+#operations .go-notes p {margin:7px 0;max-width:85ch}
+#content .cs-quick-fact {padding:10px 12px;background:var(--cs-inset);border:1px solid var(--cs-rule);border-radius:8px}
+#content .cs-quick-fact summary {cursor:pointer;color:var(--cs-accent);font-size:14px}
+#content .cs-fact-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;margin-top:10px;align-items:end}
+#content .cs-fact-fields label.cs-permanent {display:flex;align-items:center;gap:7px;min-height:40px}
+#content .cs-fact-fields .cs-permanent input {margin:0;width:16px;height:16px}
+#content .cs-empty a {margin-top:12px}
+@container operations (max-width:845px) {
+  #operations .go-layout {grid-template-columns:minmax(0,1fr);gap:14px}
+  #operations .go-side {grid-row:1;display:grid;grid-template-columns:1fr 1.4fr;gap:14px;align-items:start}
+  #operations :is(.go-next,.go-pipeline) {padding:15px}
+  #operations .go-pipe-states {grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+  #operations .go-pipe-states button {padding:8px 6px;justify-items:center}
+}
+@container operations (max-width:590px) {
+  #operations .go-stats {grid-template-columns:repeat(2,minmax(0,1fr));row-gap:15px;padding:14px 0}
+  #operations .go-stat:nth-child(3) {border-left:0}
+  #operations .go-side {grid-template-columns:minmax(0,1fr);grid-row:auto}
+  #operations .go-guide {grid-template-columns:1fr}
+  #operations .go-row {flex-direction:column;align-items:start;gap:9px}
+  #operations .go-row-actions {flex-direction:row;gap:14px}
+  #operations .go-tabs {gap:5px;padding:0 7px;justify-content:space-around;flex-wrap:wrap}
+  #operations .go-tabs button {font-size:12.5px}
+  #operations :is(.go-row,.go-intro,.go-pager) {padding:13px}
+  #operations .go-intro .go-between {align-items:flex-start;flex-direction:column}
+  #operations .go-intro input {width:100%}
+}
+#geo-server-mode {color:#9ddbd0;font-size:12px;font-weight:600}
+@media(max-width:580px) { .client-header-left:has(#geo-server-mode:not([hidden])) + .header-right .state-chip {display:none} }
+@media(max-width:580px) {#content .cs-fact-fields {grid-template-columns:1fr}}

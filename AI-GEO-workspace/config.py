@@ -6,7 +6,7 @@ ROOT=Path(__file__).resolve().parent
 load_dotenv(ROOT/'.env',override=False)
 HOME=Path(os.getenv('JUNHE_HOME',str(ROOT/'runtime'))).resolve()
 HOME.mkdir(parents=True,exist_ok=True)
-VERSION='2.1.0'
+VERSION='2.2.1'
 APP_NAME='GEO Radar · 品牌雷达'
 PLATFORM_BATCH_QUESTION_LIMIT=5
 PLATFORM_SCHEDULE_QUESTION_LIMIT=30

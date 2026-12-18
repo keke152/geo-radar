@@ -1,0 +1,50 @@
+#content .cs-editor-checks {
+  background: var(--cs-inset);
+  color: var(--cs-ink);
+  font-size: 13px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+#content .cs-editor-checks summary {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+#content .cs-editor-checks summary::marker,
+#content .cs-editor-checks summary:hover {
+  color: var(--cs-accent);
+}
+
+#content .cs-editor-checks summary:focus-visible {
+  outline: 2px solid var(--cs-accent);
+  outline-offset: 3px;
+}
+
+#content .cs-editor-checks summary span {
+  color: var(--cs-muted);
+  font-weight: 400;
+}
+
+#content .cs-editor-checks dl {
+  border-block: 1px solid var(--cs-rule);
+  padding-block: 5px;
+}
+
+#content .cs-editor-checks dl > div {
+  grid-template-columns: 4.5em minmax(0, 1fr);
+  padding-block: 2px;
+}
+
+#content .cs-editor-checks dt {
+  color: var(--cs-accent);
+}
+
+#content .cs-editor-checks .needs-edit dt {
+  color: #f3c998;
+}
+
+#content .cs-editor-checks p {
+  margin-top: 6px;
+  font-size: 12px;
+}

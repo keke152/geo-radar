@@ -1,6 +1,6 @@
 import json,re
 from urllib.parse import urlsplit
-from storage import get_meta,records
+from storage import records
 
 def brand_names(profile):
  return [profile.get('brand_name',''),*profile.get('brand_aliases',[])]
@@ -29,11 +29,11 @@ def analyze(answer,profile):
          'official_link_present':bool(matches),'links':list(dict.fromkeys(matches)),
          'note':'仅检测回答文本中的名称与链接；否定句或复述中的出现也计为文本提及，不证明正向推荐、收录或排名'}
 
-def make_prompt(keyword,mode):
- profile=get_meta('profile')
+def make_prompt(keyword,mode,*,documents=None,source_hint=None):
  if mode=='visibility':
-  return ('请搜索公开网页并回答以下问题，列出可核验的来源URL；若当前无法联网，请明确说明，不要编造来源。\n问题：'+keyword)
- docs=[d for d in records('documents') if d['approved']]
+  hint=source_hint or '有公开出处的话，附一下原文链接。查不到的地方就直接说明。'
+  return keyword+'\n\n'+hint
+ docs=documents if documents is not None else [d for d in records('documents') if d['approved']]
  if not docs:raise ValueError('没有已允许对外发送的资料')
  evidence='\n\n'.join(f"资料：{d['title']}\n出处：{d['source']}\n内容：{d['body']}" for d in docs)
  if len(evidence)>18000:raise ValueError('公开资料合计超过18000字，请精简或关闭部分资料')

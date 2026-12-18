@@ -57,6 +57,26 @@ class OverviewTimeChecks(unittest.TestCase):
         self.count = self.page.locator('#client-list-count')
         expect(self.count).to_have_text('20 条 · 第 1 / 2 页')
 
+    def test_one_draft_does_not_label_the_whole_queue_as_drafts(self):
+        labels = self.page.evaluate("""() => {
+          const saved = data.queue;
+          try {
+            data.queue = {verification_holds:{doubao:{code:'composer_draft'}}};
+            const task = {platform:'doubao',channel:'web',status:'queued',metrics:{}};
+            const labels = [taskStatusLabel(task), taskWaitDescription(task)];
+            task.status='waiting_setup';
+            labels.push(taskStatusLabel(task));
+            data.queue.verification_holds={};
+            task.metrics.execution_error={retry_safe:true};
+            task.note='发送按钮不可用，请检查登录/额度或重新识别；本次尚未发送问题';
+            return [...labels,taskWaitDescription(task)];
+          } finally { data.queue = saved; }
+        }""")
+        self.assertIn('排队中', labels[0])
+        self.assertIn('依次执行', labels[1])
+        self.assertEqual(labels[2], '待处理草稿')
+        self.assertIn('请勿重试', labels[3])
+
     def tearDown(self):
         self.assertEqual(self.errors, [])
         self.assertEqual(self.unexpected, [])

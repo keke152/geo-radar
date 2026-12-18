@@ -48,6 +48,11 @@ def main():
         welcome=[]
         for name,body,expected in [
             ('known_empty_welcome','<h1>有什么我能帮你的吗？</h1><div data-testid="chat_input"><textarea></textarea></div>',True),
+            ('nested_disabled_start','<nav><div role="button" aria-disabled="true"><div role="button">新对话</div></div></nav><div class="tiptap ProseMirror" contenteditable="true"> </div>',True),
+            ('unrelated_disabled_control','<nav><div role="button" aria-disabled="true">我的设置</div></nav><div class="tiptap ProseMirror" contenteditable="true"> </div>',False),
+            ('stale_hidden_messages','<h1>有什么我能帮你的吗？</h1><div data-testid="chat_input"><textarea></textarea></div><div data-message-role="user" hidden></div>',False),
+            ('personalized_doubao_greeting','<div class="greeting-text-ab12">今天想聊点什么？</div><div data-testid="chat_input"><div class="tiptap ProseMirror" contenteditable="true"></div></div>',True),
+            ('sidebar_greeting_only','<nav><div class="greeting-text-ab12">上次的对话</div></nav><div data-testid="chat_input"><textarea></textarea></div>',False),
             ('no_welcome','<div data-testid="chat_input"><textarea></textarea></div>',False),
             ('existing_messages','<h1>有什么我能帮你的吗？</h1><div data-testid="chat_input"><textarea></textarea></div><div data-message-role="user">旧问题</div>',False),
             ('unrecognized_editor','<h1>有什么我能帮你的吗？</h1><textarea></textarea>',False),

@@ -8,6 +8,54 @@
   flex-wrap: wrap;
 }
 
+.keyword-mentions-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.keyword-mentions-controls input[type="date"] {
+  width: 100%;
+  min-width: 0;
+}
+
+.keyword-day-abstract {
+  margin: 0 24px 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--workspace-stroke, #30435b);
+  border-radius: 8px;
+  background: var(--workspace-inset, #111c2a);
+  overflow-wrap: anywhere;
+}
+
+.keyword-day-abstract p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+#keyword-day-preview {
+  white-space: pre-wrap;
+  line-height: 1.8;
+  font-variant-numeric: tabular-nums;
+}
+
+#keyword-day-preview::first-line {
+  font-weight: 650;
+}
+
+#keyword-day-copy-status:not(:empty) {
+  margin-top: 5px;
+  color: var(--space-muted, #afc1d7);
+}
+
+#keyword-day-copy-text {
+  width: 100%;
+  margin-top: 8px;
+  resize: vertical;
+}
+
 .keyword-mentions .panel-head p {
   color: var(--space-muted, #afc1d7);
 }
@@ -113,6 +161,7 @@
 @media (max-width: 760px) {
   .keyword-mentions-controls,
   .keyword-mentions-status,
+  .keyword-day-abstract,
   .keyword-mentions-table,
   .keyword-mentions-settings {
     margin-right: 16px;
@@ -128,7 +177,7 @@
 @container keyword-mentions (max-width: 460px) {
   .keyword-mentions .panel-head {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
     align-items: start;
     gap: 10px;
   }

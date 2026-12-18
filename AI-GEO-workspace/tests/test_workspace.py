@@ -354,6 +354,16 @@ class WorkspaceTests(unittest.TestCase):
    response=self.post('/api/tasks/'+task['id']+'/verify',{})
   self.assertFalse(response.json()['verified']);saved=records('tasks')[0]
   self.assertEqual(saved['answer'],'original reviewed answer');self.assertEqual(saved['status'],'completed');self.assertTrue(saved['reviewed'])
+ def test_verify_preserves_manual_answer_saved_while_waiting(self):
+  self.make(platforms=['doubao']);task=records('tasks')[0]
+  update_task(task['id'],status='sent',sent_at=now())
+  async def capture(*args):
+   update_task(task['id'],status='completed',reviewed=1,answer='手动保存的回答')
+   return {'answer':'另一个版本','matched':True,'association':'structured','done':True,'busy':False,'stable':True,'conversation_url':''}
+  with patch.object(app.runner.browser,'capture_verified',new=capture):
+   response=self.post('/api/tasks/'+task['id']+'/verify',{})
+  self.assertEqual(response.status_code,409)
+  self.assertEqual(records('tasks')[0]['answer'],'手动保存的回答')
  def test_capture_uses_original_prompt_and_never_sends(self):
   self.make(platforms=['doubao']);task=records('tasks')[0]
   url='https://www.doubao.com/chat/12345'
@@ -647,6 +657,13 @@ class AsyncTests(unittest.IsolatedAsyncioTestCase):
   task=records('tasks')[0]
   self.assertEqual(task['status'],'completed');self.assertTrue(task['reviewed'])
   self.assertEqual(json.loads(task['metrics'])['verification_method'],'automatic_dom')
+ async def test_platform_notices_are_not_answers_even_with_completion_controls(self):
+  from responses import automatic_verification
+  result={'matched':True,'association':'structured','done':True,'busy':False,'stable':True}
+  for text in ['请求异常，请检查网络连接','问题分析中','这个问题我需要花点时间来处理。']:
+   self.assertFalse(automatic_verification({**result,'answer':text})[0])
+  self.assertTrue(automatic_verification({**result,'answer':'页面出现“请求异常，请检查网络连接”时应先保存草稿。'})[0])
+
  async def test_unfinished_answer_cannot_pass_automatic_verification(self):
   self.task();runner=Runner();self.ready_web(runner,'deepseek')
   result={'answer':'partial','screenshot':'','note':'fixture','matched':True,'association':'structured','done':True,'busy':True,'stable':True}

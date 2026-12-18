@@ -17,7 +17,7 @@ body:not(.landing-view){background:var(--bg);color:var(--ink)}
 body>aside{background:#e1e2e4;border-color:#c7cbd0}
 body>aside>.logo{color:#30353b}
 body>aside .logo-mark{background:#2769bb;border:0;color:#f4f6f8;box-shadow:none}
-body>aside .logo small,body>aside>.nav-label{color:#626972}
+body>aside .logo small{color:#626972}
 body>aside>nav>a,body>aside>nav>a>span{color:#515961}
 body>aside>nav>a:hover{background:#d6d9dd}
 body>aside>nav>a.active,body>aside>nav>a.active:hover{background:#d6e3f1;color:#205d9e}
@@ -43,8 +43,8 @@ body:not(.landing-view) .eyebrow{color:#6c737c}
 .panel,.metrics article,.platform-card,.document-card,.insight-toolbar,.client-summary{
  background:var(--neutral-panel);border-color:var(--line);box-shadow:0 2px 7px #30353b04;
 }
-.panel-head p,.muted,.small-note,.side-guide li span,.records-feedback,.insights-feedback,
-.keyword-plan-info,.list-row small,.candidate-row small,.measurement-panel p{color:#5f666f}
+.panel-head p,.muted,.small-note,.records-feedback,.insights-feedback,
+.keyword-plan-info,.list-row small,.measurement-panel p{color:#5f666f}
 .btn{background:#e8eaed;border-color:#bdc4cb;color:#46515e}
 .btn:hover{background:#dce0e5;border-color:#aeb8c3}
 .btn.primary{background:#2769bb;border-color:#2769bb;color:#f4f6f8;box-shadow:0 2px 5px #2769bb10}
@@ -93,9 +93,8 @@ form label:not(.check):not(.radio),.record-filters label,.insight-controls label
 
 /* Platforms, records, plans and analysis share the same neutral panels. */
 .list-row,.document-card .row-actions,.insight-action,.guide-section{border-color:#d1d6dc}
-.list-row,.list-row b,.candidate-row .grow b,.platform-card h3,.guide-section h3{color:#3c4857}
+.list-row,.list-row b,.platform-card h3,.guide-section h3{color:#3c4857}
 .list-row time,.document-card .source{color:#737e8b}
-.candidate-score{color:#2769bb}
 .keyword-plan-form{background:var(--neutral-panel)}
 .document-card .excerpt{color:#596675}
 .platform-symbol,.platform-card:nth-child(2) .platform-symbol,.platform-card:nth-child(3) .platform-symbol{
@@ -112,22 +111,10 @@ form label:not(.check):not(.radio),.record-filters label,.insight-controls label
 .task-measurement small{color:#6b7786}
 .metrics strong,.brand-heading b{color:#334862}
 .metrics label,.metrics small,.brand-heading small{color:#626e7d}
-.brand-monogram{background:#dce7f3;border-color:#becfe3;color:#3e6ba2}
-.insight-metrics article{border-top-color:#a6bdd9}
-.matrix-answer{background:#e9ecef;border-color:#c5ced9;color:#425870}
-.matrix-answer:hover{background:#e0e6ed;border-color:#90abc9}
-.matrix-answer.has-brand{background:#e0ece6;border-color:#b7d0c2;color:#356a50}
-.matrix-answer small,.insight-action p{color:#657386}
-.not-measured{color:#89929e}
-.insight-action b,.measurement-panel h2{color:#3e556f}
-.question-matrix th:first-child,.question-matrix td:first-child{color:#46566a}
-.trend-legend,.trend-caption,.trend-axis{color:#5b697b}
+.insight-metrics article{border-top-color:#a6bdd9}.insight-action p{color:#657386}
+.insight-action b,.measurement-panel h2{color:#3e556f}.trend-caption{color:#5b697b}
 .chart-axis{fill:#657488}
-.chart-grid{stroke:#cfd5dc}
-.trend-track{background:#e0e5ea}
-.trend-track i{background:#b0c7e0}
-.trend-track b{background:#3e8d73}
-.record-format-note,.archive-intro,.archive-scope{color:#566475}
+.chart-grid{stroke:#cfd5dc}.archive-intro,.archive-scope{color:#566475}
 .archive-preview{background:#e2e7ed;border-color:#bdc9d6;color:#425b78}
 .archive-scope{background:#e6e9ed}
 .trash-row{border-color:#cdd4dd}
@@ -161,8 +148,7 @@ dialog .modal-head h2{color:#35485f}
 .guide-section details,.guide-section #guide-inspect,.guide-section #pick-status{color:#65778d}
 #modal-close:hover{background:#dce4ee;color:#2863a9}
 .toast{background:#3f6593;border-color:#7593b8;color:#f4f6f8}
-.client-update{background:#dfe7f1;border-color:#b9cae0;color:#46678f;box-shadow:0 6px 25px #35485f12}
-.client-update button{background:#eaf0f7;border-color:#b9cae0;color:#3168aa}
+
 .landing-view .workspace-connection-banner{background:#eee6d6;color:#775b2c;border-color:#d4c39d}
 .landing-view .connection-banner-copy>p{color:#806b47}
 
@@ -201,10 +187,6 @@ body.landing-view,.landing-view,#home{background:#e9eaec;color:#30353b}
 #home .landing-local>i{background:#b3bac3}
 #home .landing-visual{background:#e5e7ea;border-color:#c5ccd4;box-shadow:inset 0 1px 0 #f1f2f380}
 #home .landing-visual::before{background:radial-gradient(circle at var(--pointer-x) var(--pointer-y),#8cA8c510,transparent 46%)}
-#home .map-atmosphere{background:radial-gradient(circle at 33% 26%,#eef1f5a3,#cedae354 53%,#95abbf36);border-color:transparent;box-shadow:inset -18px -17px 34px #59738c1c,inset 9px 8px 25px #f2f4f699,0 16px 36px #5e718512}
-#home .landing-core{background:radial-gradient(circle,#e7ecf1ed 20%,#e5eaf0cf 49%,transparent 71%)}
-#home .landing-core>span{color:#3e6896;text-shadow:0 1px 0 #eef2f6}
-#home .landing-core small{color:#5e748e}
 #home .geo-node{background:#edf0f4f5;border-color:#acbdd2;color:#3e5d82;box-shadow:0 4px 11px #384c6410}
 #home .geo-node::before{background:#6490bb;box-shadow:none}
 #home .geo-node:hover,#home .geo-node:focus-visible,#home .geo-node.selected{background:#dce8f5;color:#235d9e;border-color:#6e98c7;box-shadow:0 4px 16px #2769bb17}
@@ -215,14 +197,6 @@ body.landing-view,.landing-view,#home{background:#e9eaec;color:#30353b}
 #home .map-toolbar button:hover{background:#dce7f3;border-color:#92b0d3;color:#2769bb}
 #home .map-instructions{color:#5e718a}
 #home .map-instructions span{color:#8493a5}
-#home .network-selection{background:#edf0f4f5;border-color:#bdcadb;box-shadow:0 5px 16px #40587509}
-#home .selection-icon{background:#dce7f3;border-color:#bacce1;color:#3971ad}
-#home .selection-text b{color:#3c526e}
-#home .selection-text>div>span{background:#e3eaf3;border-color:#bfcee1;color:#59728f}
-#home .selection-text p{color:#526a87}
-#home .network-selection>button{background:#dfe7f1;border-color:#afc2dc;color:#3c6599}
-#home .network-selection>button:hover{background:#d2e1f3;color:#245fA4}
-#home .coordinate-bottom{color:#64768d}
 #home .landing-platforms{border-color:#c7cdd5}
 #home .landing-section-label{color:#3c4b60}
 #home .landing-section-label>span{color:#647082}
@@ -230,7 +204,6 @@ body.landing-view,.landing-view,#home{background:#e9eaec;color:#30353b}
 #home .landing-platform-list>button,#home .landing-platform-list>span{color:#3f5878}
 #home .landing-platform-list>button>span{color:#4e7fba}
 #home .landing-platform-list>button:hover{background:#dde6f0;border-color:#adbfD6;color:#2769bb}
-#home .landing-platform-note{color:#626f80}
 #home .landing-capability{background:#eff0f2;border-color:#c8cfd8}
 #home .landing-capability:hover{background:#e7ebf0;border-color:#b0bfd2;box-shadow:0 8px 24px #4b607909}
 #home .landing-feature-icon{background:#dfe7f0;border-color:#bdcbdc;color:#4674ab}

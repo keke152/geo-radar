@@ -45,24 +45,46 @@ RESPONSE_SCAN=r'''({prompt,pattern,reply_selector='',baseline=null,diagnostic=fa
   const listMetadata=lists.slice(0,5).map(list=>{const descendants=raw(list,nodeSelector);let ancestor=list.parentElement;const ancestors=[];for(let depth=0;ancestor&&depth<12;depth++,ancestor=ancestor.parentElement)ancestors.push(scrollMeta(ancestor));return {root:scrollMeta(list),node_count:descendants.length,nodes:bounded(descendants,180).map(e=>({...describe(e),...scrollMeta(e)})),ancestors};});
   const scrollContainers=bounded(raw(document,'*').filter(e=>{const overflow=getComputedStyle(e).overflowY;return visible(e)&&e.clientHeight>0&&e.scrollHeight>e.clientHeight+2&&(['auto','scroll','overlay'].includes(overflow)||e===document.scrollingElement);}),24).map(scrollMeta);
   const nodes=find(document,"[data-message-role],[data-role],[class*=markdown],[class*=message],[class*=segment],[class*=answer],[class*=agent-chat]").filter(e=>!editor(e)&&(e.innerText||'').trim().length>30).slice(-100);
-  const payload=norm(prompt.split('\n问题：').at(-1));
+  const legacyQuestion=prompt.includes('\n问题：')?prompt.split('\n问题：').at(-1):'';
+  const materialsQuestion=prompt.split('\n\n本次问题：').at(1)?.split('\n')[0];
+  const payload=norm(legacyQuestion||materialsQuestion||prompt.split('\n\n')[0]);
   const questions=raw(document,'h1,h2,[role=heading],div,p,span').filter(e=>{if(editor(e))return false;const inner=norm(e.innerText),full=norm(e.textContent);return (expected&&(inner===expected||full===expected))||(payload&&(inner===payload||full===payload));}).slice(-30).map(e=>({...describe(e),exact_prompt:norm(e.innerText)===expected,ancestors:[e.parentElement,e.parentElement?.parentElement].filter(Boolean).map(meta)}));
   return {users:users.length,assistants:assistants.length,raw_user_count:rawUsers.length,visible_user_count:rawUsers.filter(visible).length,raw_assistant_count:rawAssistants.length,visible_assistant_count:rawAssistants.filter(visible).length,prompt_matched:!!user,single_page_bound:singlePageBound,single_page_context:singlePageContext,message_lists:listMetadata,scroll_containers:scrollContainers,question_candidates:questions,page_controls:find(document,'[data-testid],button,[role=button],[aria-label],[title]').slice(-200).map(describe),candidates:nodes.map(e=>({...describe(e),has_prompt:hasPrompt(e),ancestors:[e.parentElement,e.parentElement?.parentElement].filter(Boolean).map(meta)})),assistant_details:assistants.slice(-2).map(e=>({root:describe(e),nodes:[...e.querySelectorAll('div,section,article,button,svg,use,[role=button]')].filter(visible).slice(-130).map(describe),ancestor_controls:[e.parentElement,e.parentElement?.parentElement].filter(Boolean).map(p=>({root:describe(p),nodes:[...p.querySelectorAll('button,svg,use,[role=button],.ds-icon-button,.icon-button')].filter(visible).slice(-80).map(describe)}))}))};
  }
  const result={user_count:users.length,assistant_count:assistants.length,matched:false,answer:'',links:[],association:'none',busy:false,done:false,later_turns:false,user_index:index};
+ if(!user&&pattern.missing_notice){
+  const alerts=find(document,'[role=alert],[role=status],[class*=toast i],main h1,main h2,main p');
+  const missing=new RegExp(pattern.missing_notice);
+  if(alerts.some(e=>!e.closest('article,[contenteditable=true],'+pattern.assistant+','+pattern.user)&&missing.test(norm(e.innerText)))){
+   return {...result,conversation_missing:true,capture_issue:'千问提示「对话不存在」，无法从保存的会话地址取回回答'};
+  }
+ }
  if(!user)return {...result,capture_issue:users.length?'未找到与完整提示词精确对应的提问；当前挂载内容可能被折叠或属于其他轮次':'未发现已挂载的提问节点；会话可能采用虚拟列表，不能仅凭可见回答确认归属'};
- if(baseline&&index<baseline.user_count)return result;
+ if(baseline&&index<baseline.user_count)return {...result,capture_issue:'当前只找到发送前已有的提问，请检查本次问题是否出现在原会话中'};
  const after=assistants.filter(e=>!e.contains(user)&&!!(user.compareDocumentPosition(e)&Node.DOCUMENT_POSITION_FOLLOWING));
  const candidate=after[0];if(!candidate)return {...result,capture_issue:'已找到完整提问，但尚未发现其后的回答节点；回答可能未挂载或仍在生成'};
  const nextUser=users[index+1];
- if(nextUser&&!!(candidate.compareDocumentPosition(nextUser)&Node.DOCUMENT_POSITION_PRECEDING))return result;
+ if(nextUser&&!!(candidate.compareDocumentPosition(nextUser)&Node.DOCUMENT_POSITION_PRECEDING))return {...result,capture_issue:'原提问之后出现了另一轮提问，尚未找到本轮回答'};
  const contents=find(candidate,pattern.content);
  if(pattern.require_content&&!contents.length)return {...result,capture_issue:'未发现最终回答区域；思考和工具过程不作为回答'};
- let content=contents[0]||candidate;
- const clone=content.cloneNode(true);clone.querySelectorAll('button,textarea,input,[aria-hidden=true]').forEach(e=>e.remove());
- const textOf=n=>n.nodeType===Node.TEXT_NODE?n.textContent:n.nodeType===Node.ELEMENT_NODE?(n.tagName==='BR'?'\n':Array.from(n.childNodes).map(textOf).join('')+(/^(P|DIV|LI|TR|H[1-6]|PRE|BLOCKQUOTE)$/.test(n.tagName)?'\n':'')):'';
- const answer=textOf(clone).replace(/\n{3,}/g,'\n\n').trim();
- if(!answer||norm(answer)===expected||norm(answer).includes(expected))return result;
+ const content=contents[0]||candidate;
+ // Read the rendered answer without changing the page. Embedded cards may
+ // include hydration scripts, recommendations and unrelated links.
+ const links=new Set();
+ const ignore='script,style,template,noscript,iframe,button,[role=button],textarea,input,[hidden],[aria-hidden=true]';
+ const textOf=node=>{
+  if(node.nodeType===Node.TEXT_NODE)return node.textContent;
+  if(node.nodeType!==Node.ELEMENT_NODE||node.matches(ignore))return '';
+  if(pattern.card_selector&&node!==content&&node.matches(pattern.card_selector))return '';
+  const style=getComputedStyle(node);
+  if(style.display==='none'||style.visibility==='hidden'||style.visibility==='collapse'||style.opacity==='0')return '';
+  if(node.tagName==='BR')return '\n';
+  if(node.tagName==='A'&&/^https?:\/\//.test(node.href))links.add(node.href);
+  const value=Array.from(node.childNodes).map(textOf).join('');
+  return value+(/^(P|DIV|LI|TR|H[1-6]|PRE|BLOCKQUOTE)$/.test(node.tagName)?'\n':'');
+ };
+ const answer=textOf(content).replace(/\n{3,}/g,'\n\n').trim();
+ if(!answer||norm(answer)===expected||norm(answer).includes(expected))return {...result,capture_issue:'已找到提问，回答区域暂时没有可确认的正文'};
  const labels=e=>[e.getAttribute('aria-label'),e.getAttribute('title'),e.getAttribute('data-testid'),typeof e.className==='string'?e.className:'',e.innerText?.trim().slice(0,40)].filter(Boolean).join(' ');
  const controls=find(document,'button,[role=button],[aria-label],[title],[data-testid]');
  result.busy=controls.some(e=>/停止生成|停止回答|停止输出|stop[ _-]?(generating|response)|stop[-_](button|btn)/i.test(labels(e))&&!e.disabled);
@@ -75,13 +97,25 @@ RESPONSE_SCAN=r'''({prompt,pattern,reply_selector='',baseline=null,diagnostic=fa
  result.done=find(scope,'button,[role=button],[aria-label],[title]').some(e=>!content.contains(e)&&/复制|copy|重新生成|重新回答|regenerate|赞同|不赞同|点赞|点踩/i.test(labels(e))&&!e.disabled)
   ||(!!pattern.done&&find(singlePageBound?document:candidate,pattern.done).length>0)
   ||/^(complete|completed|finished|success|done)$/.test(candidate.getAttribute('data-status')||'');
- return {...result,matched:true,answer:answer.slice(0,100000),association:'structured',links:[...content.querySelectorAll('a[href]')].map(e=>e.href).filter(u=>/^https?:\/\//.test(u)),later_turns:!!nextUser};
+ if(pattern.require_content_done)result.done=content.matches(pattern.done)||find(content,pattern.done).length>0;
+ return {...result,matched:true,answer:answer.slice(0,100000),association:'structured',links:[...links],later_turns:!!nextUser};
 }'''
+
+def incomplete_notice(answer):
+    # Short legitimate answers remain valid. Only reject the exact transient notices.
+    text = answer.strip()
+    if text == '请求异常，请检查网络连接':
+        return '只收到平台的网络错误提示，尚未取得回答'
+    if text in ('问题分析中', '这个问题我需要花点时间来处理。'):
+        return '只收到平台的处理提示，尚未取得最终回答'
+    return ''
+
 
 def automatic_verification(result,enabled=True):
     """Validate capture mechanics only; never assert recommendation truth."""
     if not enabled:return False,'已关闭自动校验'
     if not result.get('answer','').strip():return False,'尚未取得非空回答'
+    if notice:=incomplete_notice(result['answer']):return False,notice
     if not result.get('matched') or result.get('association')!='structured':return False,'无法可靠绑定这次问题与回答'
     if result.get('later_turns'):return False,'会话出现后续提问，需要检查上下文'
     if result.get('busy') or not result.get('done') or not result.get('stable'):return False,'回答结束状态尚未确认'

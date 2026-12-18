@@ -1,6 +1,6 @@
 # GEO Radar · 品牌雷达
 
-**分平台问题规划 · 回答证据留存 · 品牌可见度观察**
+**GEO 运营 · 品牌内容创作与分发 · AI 提问监测**
 
 ![GEO Radar 品牌雷达](AI-GEO-workspace/docs/images/showcase/cover.png)
 
@@ -9,6 +9,18 @@
 面向生成式搜索的多平台品牌可见度观察工作台。围绕一个业务主题，为豆包、DeepSeek、Kimi、千问、腾讯元宝和知乎直答分别规划问题，保存实际提示词、回答、截图与来源，让每一次观察都有可回看的依据。
 
 [界面预览](#界面预览) · [核心能力](#核心能力) · [快速开始](#快速开始) · [完整使用说明](AI-GEO-workspace/README.md) · [架构与指标](AI-GEO-workspace/docs/architecture.md)
+
+## 2.2.1 · 云端工作台与内容工作室
+
+从「GEO 运营」查看品牌在回答中的出现情况，打开原问题生成写作简报。在「内容工作室」核对品牌事实、写稿、审核、登记发布并安排复测。提问监测与文章创作分别保存。
+
+![GEO 运营工作台演示](AI-GEO-workspace/docs/images/geo-operations.png)
+
+每日计划可以按原主题、平台和题量生成新问题，也可以复用固定题目。计划清单分别展示入队、实际发送、完成与待处理数量。切换到云端后，只保留一端调度。
+
+- [服务器迁移与回退](AI-GEO-workspace/docs/server-migration.md)
+- [阿里云 Linux 3 接入](AI-GEO-workspace/docs/aliyun-linux-3.md)
+- [云端浏览器、Windows 入口与双窗口配置](AI-GEO-workspace/docs/cloud-desktop.md)
 
 ## 界面预览
 
@@ -136,7 +148,7 @@ cd geo-radar\AI-GEO-workspace
 3. **规划问题**：填写主题、选择目标与平台，逐条编辑问题，预览实际提示词。
 4. **执行与回看**：确认创建后进入队列，在记录与统计中核对回答、来源和样本口径。
 
-本地规划与预览不调用模型；外部执行需要对应的平台配置。每日执行计划保存后默认不启用，核对问题快照后再启用。
+本地规划与预览不调用模型；外部执行需要对应的平台配置。每日执行计划保存后默认不启用，核对出题方式和平台后再启用。
 
 <details>
 <summary>API 配置与后台控制</summary>

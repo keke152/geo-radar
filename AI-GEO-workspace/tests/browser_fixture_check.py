@@ -4,7 +4,8 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 
 scratch=tempfile.TemporaryDirectory(prefix='junhe-browser-fixture-')
 os.environ['JUNHE_HOME']=scratch.name;os.environ['JUNHE_BROWSER_HEADLESS']='1'
-from browser_bridge import BrowserBridge,PROMPT_REPLY
+from browser_bridge import BrowserBridge
+from responses import RESPONSE_SCAN,patterns
 from config import PLATFORMS,default_platform
 
 HTML='''<!doctype html><meta charset="utf-8"><button id="new" onclick="document.querySelector('#answer').textContent=''">新对话</button><div id="wrong" style="height:1200px">非输入区域</div><textarea id="composer"></textarea><button id="send" aria-label="发送" onclick="window.sends=(window.sends||0)+1;document.querySelector('#answer').textContent='这是本地测试回答，不是真实平台。'">发送</button><div id="answer"></div>'''
@@ -48,9 +49,9 @@ async def main():
   assert await page.evaluate('window.sends')==1
   assert await page.locator('#composer').input_value()=='测试关键词'
   await page.evaluate('''()=>{const list=document.createElement('div');list.dataset.testid='message-list';for(const [role,text] of [['user','测试问题'],['assistant','对应的原始回答'],['user','后续品牌问题'],['assistant','后续回答不可串入']]){const row=document.createElement('div');row.dataset.messageRole=role;const body=document.createElement('div');body.dataset.testid='message_text_content';body.textContent=text;row.append(body);list.append(row);}document.body.append(list);}''')
-  bound=await page.evaluate(PROMPT_REPLY,'测试问题')
+  bound=await page.evaluate(RESPONSE_SCAN,{'pattern':patterns('doubao'),'prompt':'测试问题'})
   assert bound['answer']=='对应的原始回答' and bound['later_turns']
-  missing=await page.evaluate(PROMPT_REPLY,'不存在的问题')
+  missing=await page.evaluate(RESPONSE_SCAN,{'pattern':patterns('doubao'),'prompt':'不存在的问题'})
   assert not missing['matched'] and not missing['answer']
   wrong=await bridge.inspect('deepseek',{**config,'send_button':'#composer'})
   assert wrong['open'] and wrong['composer_editable'] and not wrong['send_found']

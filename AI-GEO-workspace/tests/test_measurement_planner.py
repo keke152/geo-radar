@@ -61,7 +61,7 @@ class MeasurementPlannerTests(unittest.TestCase):
  def test_comparison_shows_latest_unreviewed_progress_without_losing_verified_sample(self):
   first=self.task(keyword='行业问题',sent_at='2026-11-04T01:00:00+00:00')
   latest=self.task(keyword='行业问题',status='needs_review',reviewed=0,sent_at='2026-11-04T02:00:00+00:00')
-  report=self.client.get('/api/insights?scope=all').json()
+  report=self.client.get('/api/insights?scope=all&start_date=2026-11-04&end_date=2026-11-04').json()
   self.assertEqual(report['questions'][0]['platforms']['kimi']['id'],first['id'])
   self.assertEqual(report['comparison'][0]['platforms']['kimi']['id'],latest['id'])
   self.assertEqual(report['comparison'][0]['platforms']['kimi']['status'],'needs_review')

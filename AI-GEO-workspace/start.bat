@@ -9,7 +9,7 @@ if errorlevel 1 goto failed
 python -m venv .venv
 if errorlevel 1 goto failed
 :install
-.venv\Scripts\python.exe -c "import fastapi,uvicorn,httpx,multipart,dotenv,playwright.async_api" >nul 2>&1
+.venv\Scripts\python.exe -c "import fastapi,uvicorn,httpx,multipart,dotenv,playwright.async_api,markdown_it" >nul 2>&1
 if not errorlevel 1 goto launch
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 if errorlevel 1 goto failed

@@ -25,8 +25,12 @@ class SchedulePlanChecks(unittest.TestCase):
         cls.playwright.stop()
 
     def setUp(self):
+        self.dispatch_calls = 0
+        self.overrides = {}
         self.previews = []
         self.saved_plans = []
+        self.rotations = []
+        self.rotation_supported = True
         self.unexpected = []
         self.page_errors = []
         self.hold_preview = False
@@ -39,6 +43,41 @@ class SchedulePlanChecks(unittest.TestCase):
         self.page.on('pageerror', lambda error: self.page_errors.append(str(error)))
         self.page.goto(ORIGIN + '/#schedule')
         self.wait_for_schedule()
+
+    def test_resume_dispatch_distinguishes_main_queue(self):
+        self.overrides = {'active_project_id':'default', 'queue':{'state':'paused','web_dispatch_paused':True},
+                          'settings':{**bootstrap_fixture()['settings'], 'paused':True}}
+        self.page.goto(ORIGIN+'/#platforms')
+        self.page.reload()
+        expect(self.page.locator('#dispatch-guide')).to_contain_text('总队列和网页发送都已暂停')
+        self.page.locator('#resume-platform-web-tasks').click()
+        expect(self.page.locator('#dispatch-outcome')).to_contain_text('总队列仍暂停')
+        expect(self.page.locator('#resume-platform-web-tasks')).to_be_hidden()
+        self.assertEqual(self.dispatch_calls, 1)
+
+    def test_handoff_routes_to_server_without_local_resume(self):
+        self.overrides = {'active_project_id':'default', 'queue':{'state':'paused','web_dispatch_paused':True},
+                          'settings':{**bootstrap_fixture()['settings'], 'paused':True}}
+        self.page.add_init_script("document.addEventListener('DOMContentLoaded',()=>document.documentElement.dataset.cloudProject='default')")
+        self.page.goto(ORIGIN+'/#platforms')
+        self.page.reload()
+        self.page.evaluate("() => {document.documentElement.dataset.cloudProject='default';return load()}")
+        expect(self.page.locator('#dispatch-guide a')).to_have_attribute('href','http://127.0.0.1:18020/#platforms')
+        expect(self.page.locator('#resume-platform-web-tasks')).to_be_hidden()
+        self.page.goto(ORIGIN+'/#schedule')
+        expect(self.page.locator('#platform-schedule-migration a')).to_have_attribute('href','http://127.0.0.1:18020/#schedule')
+        self.assertEqual(self.dispatch_calls, 0)
+
+    def test_plan_sent_and_queued_are_separate(self):
+        self.saved_plans.append({'id':'batch-a','time':'09:30','enabled':True, 'last_day':'2026-01-12',
+            'mode':'visibility','items':[{'platform':'doubao','text':'演示问题'}],
+            'last_progress':{'total':3,'sent':1,'completed':0,'queued':1,'waiting':1,'review':1,
+                             'review_id':'task-a','platforms_waiting':['deepseek']}})
+        self.page.locator('#schedule-refresh').click()
+        panel=self.page.locator('[data-plan-progress]')
+        expect(panel).to_contain_text('已发送 1 / 3')
+        expect(panel).to_contain_text('待配置 1')
+        expect(panel.locator('button')).to_have_attribute('data-task','task-a')
 
     def tearDown(self):
         self.assertEqual(self.unexpected, [])
@@ -75,6 +114,17 @@ class SchedulePlanChecks(unittest.TestCase):
             plan = {**request.post_data_json, 'id': f'fixture-plan-{len(self.saved_plans) + 1}'}
             self.saved_plans.append(plan)
             route.fulfill(json={'id': plan['id'], 'message': '离线计划已保存'}, headers=headers)
+        elif path.startswith('/api/platform-schedules/') and path.endswith('/rotation') and method == 'PUT':
+            plan_id = path.split('/')[-2]
+            rotation = request.post_data_json
+            plan = next(plan for plan in self.saved_plans if plan['id'] == plan_id)
+            plan['rotation'] = rotation
+            self.rotations.append((plan_id, rotation))
+            route.fulfill(json={'id': plan_id, 'message': '已改为每日新题'}, headers=headers)
+        elif path == '/api/platform-browser/resume' and method == 'POST':
+            self.dispatch_calls += 1
+            self.overrides['queue']['web_dispatch_paused'] = False
+            route.fulfill(json={'message':'已解除网页暂停，总队列仍暂停。'}, headers=headers)
         elif method not in ('GET', 'HEAD'):
             self.unexpected.append((method, path))
             route.fulfill(status=403, json={'detail': 'Only mocked plan writes are allowed'})
@@ -83,12 +133,16 @@ class SchedulePlanChecks(unittest.TestCase):
                                 'projects': [{'id': 'default', 'name': '计划离线验收项目'}]})
         elif path == '/api/bootstrap':
             fixture = bootstrap_fixture()
+            fixture.update(self.overrides)
             fixture['version'] = '2.1.0'
             route.fulfill(json=fixture, headers=headers)
         elif path == '/api/platform-strategies':
             route.fulfill(json={'items': []}, headers=headers)
         elif path == '/api/platform-schedules':
-            route.fulfill(json={'items': self.saved_plans, 'legacy_items': []}, headers=headers)
+            result = {'items': self.saved_plans, 'legacy_items': []}
+            if self.rotation_supported:
+                result['rotation_supported'] = True
+            route.fulfill(json=result, headers=headers)
         elif path == '/' or path.startswith('/static/'):
             target = ROOT / ('static/index.html' if path == '/' else path.lstrip('/'))
             target = target.resolve()
@@ -105,7 +159,8 @@ class SchedulePlanChecks(unittest.TestCase):
         expect(self.page.locator('#schedule-platforms input')).to_have_count(len(NAMES))
         expect(self.page.locator('#schedule-form')).to_be_visible()
 
-    def prepare(self, platforms, count):
+    def prepare(self, platforms, count, cadence='fixed'):
+        self.page.locator('#schedule-cadence').select_option(cadence)
         self.page.locator('#schedule-topic').fill('离线选题')
         self.page.locator('#schedule-count').select_option(str(count))
         for platform in NAMES:
@@ -129,12 +184,82 @@ class SchedulePlanChecks(unittest.TestCase):
             self.page.locator('#schedule-form button[type="submit"]').click()
         expect(self.page.locator('#schedule-plan-feedback')).to_contain_text('已保存')
 
+    def test_overdue_global_pause_explains_same_day_catchup(self):
+        self.saved_plans = [{
+            'id': 'morning', 'time': '00:00', 'enabled': True, 'last_day': '',
+            'items': [{'platform': 'doubao', 'text': '样例问题', 'goal': 'source_audit'}],
+        }]
+        self.page.evaluate('data.settings.paused = true')
+        self.page.locator('#schedule-refresh').click()
+        status = self.page.locator('[data-schedule-next]')
+        expect(status).to_contain_text('点右上角「继续队列」可补跑')
+        self.saved_plans[0]['enabled'] = False
+        self.page.locator('#schedule-refresh').click()
+        expect(status).to_have_text('未安排')
+
     def test_schedule_offers_1_to_30_and_batch_still_offers_1_to_5(self):
         for selector, maximum in (('#schedule-count', 30), ('#plan-count', 5)):
             values = self.page.locator(f'{selector} option').evaluate_all(
                 'options => options.map(option => Number(option.value))'
             )
             self.assertEqual(values, list(range(1, maximum + 1)))
+
+    def test_daily_preview_uses_current_settings_and_list_shows_only_generated_questions(self):
+        expect(self.page.locator('#schedule-cadence')).to_have_value('rotation')
+        self.prepare(['doubao', 'deepseek'], 3, cadence='rotation')
+        self.page.locator('#schedule-build').click()
+        status = self.page.locator('#schedule-plan-feedback')
+        expect(status).to_contain_text('已预览 6 条题目示例')
+        expect(self.page.locator('#schedule-plan-items textarea')).to_have_count(0)
+        self.page.locator('#schedule-count').select_option('2')
+        self.page.locator('#schedule-form button[type="submit"]').click()
+        expect(status).to_contain_text('请先预览当前设置')
+        self.assertEqual(self.saved_plans, [])
+        self.page.locator('#schedule-build').click()
+        expect(status).to_contain_text('已预览 4 条题目示例')
+        self.page.reload()
+        self.wait_for_schedule()
+        expect(self.page.locator('#schedule-plan-items .schedule-example')).to_have_count(2)
+        self.save()
+        plan, = self.saved_plans
+        self.assertEqual(plan['rotation'], {'topic': '离线选题', 'goal': 'source_audit'})
+        self.assertEqual(Counter(row['platform'] for row in plan['items']), {'doubao': 2, 'deepseek': 2})
+        card = self.page.locator('#schedule-list .snapshot-plan')
+        expect(card).to_contain_text('每日新题')
+        expect(card).to_contain_text('离线选题')
+        card.locator('summary').click()
+        expect(card).to_contain_text('首次入队后')
+        plan['latest_items'] = [{'platform': 'doubao', 'text': '新一日实际入队的问题'}]
+        self.page.locator('#schedule-refresh').click()
+        expect(card.locator('.snapshot-plan-questions li')).to_have_text('豆包新一日实际入队的问题')
+
+    def test_fixed_plan_conversion_confirms_topic_and_preserves_the_original_plan(self):
+        self.prepare(['doubao', 'deepseek'], 2)
+        self.generate(4)
+        self.save()
+        plan, = self.saved_plans
+        original = dict(plan)
+        card = self.page.locator('#schedule-list .snapshot-plan')
+        card.get_by_role('button', name='改为每日新题').click()
+        dialog = self.page.locator('#schedule-rotation-form')
+        expect(dialog).to_contain_text('豆包 2 条、DeepSeek 2 条')
+        expect(dialog.get_by_label('原计划主题')).to_have_value('')
+        dialog.get_by_label('原计划主题').fill('原始计划主题')
+        dialog.get_by_role('button', name='保存每日出题设置').click()
+        expect(card).to_contain_text('原始计划主题')
+        self.assertEqual(self.rotations, [(plan['id'], {'topic': '原始计划主题'})])
+        self.assertEqual(plan, {**original, 'rotation': {'topic': '原始计划主题'}})
+
+    def test_older_backend_does_not_silently_save_a_rotating_plan_as_fixed(self):
+        self.rotation_supported = False
+        self.page.locator('#schedule-refresh').click()
+        expect(self.page.locator('#platform-schedule-migration')).to_contain_text('只支持固定问题')
+        self.prepare(['doubao'], 1, cadence='rotation')
+        self.page.locator('#schedule-build').click()
+        expect(self.page.locator('#schedule-plan-feedback')).to_contain_text('已预览 1 条题目示例')
+        self.page.locator('#schedule-form button[type="submit"]').click()
+        expect(self.page.locator('#schedule-plan-feedback')).to_contain_text('每日新题尚不可用')
+        self.assertEqual(self.saved_plans, [])
 
     def test_edit_restore_and_save_30_questions_without_enabling_plan(self):
         self.prepare(['doubao'], 30)

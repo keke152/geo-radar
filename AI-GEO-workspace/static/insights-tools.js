@@ -21,8 +21,10 @@
   timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',
  });
  let mainRange = null, hourRange = null, comparisonRange = null, returnRange = null, displayedFilters, rangeTarget, rangeMode;
- let hourOptions = [];
- let preset = days.value;
+ let hourOptions = [], hourOptionsKey;
+ let preset = days.querySelector('option[selected]').value;
+ const todayInBeijing = () => beijingDate.format(new Date());
+ const selectedRange = () => mainRange || (preset === '1' ? wholeDay(todayInBeijing()) : null);
 
  function labelRange(range) {
   return `${range.start_at.replace('T',' ')} 至 ${range.end_at.replace('T',' ')}`;
@@ -51,15 +53,23 @@
   });
  }
 
- function showHourOptions() {
-  hourOptions = buildHourOptions(mainRange);
-  hourFilter.hidden = !hourOptions.length;
-  hourPicker.replaceChildren(new Option(isWholeDay(mainRange) ? '全天' : '全部所选时段','all'),
-   ...hourOptions.map(option => new Option(option.label,option.hour)));
-  hourPicker.value = hourRange ? String(Number(hourRange.start_at.slice(11,13))) : 'all';
+ function syncHourOptions() {
+  const range = selectedRange();
+  const key = range ? labelRange(range) : '';
+  if (key !== hourOptionsKey) {
+   hourOptionsKey = key;
+   if (hourRange?.start_at.slice(0,10) !== range?.start_at.slice(0,10)) hourRange = null;
+   hourOptions = buildHourOptions(range);
+   hourFilter.hidden = !hourOptions.length;
+   hourPicker.replaceChildren(new Option(isWholeDay(range) ? '全天' : '全部所选时段','all'),
+    ...hourOptions.map(option => new Option(option.label,option.hour)));
+  }
+  const selected = hourRange ? String(Number(hourRange.start_at.slice(11,13))) : 'all';
+  if (hourPicker.value !== selected) hourPicker.value = selected;
  }
 
  function selectHour(value) {
+  syncHourOptions();
   const chosen = hourOptions.find(option => String(option.hour) === String(value));
   if (value !== 'all' && !chosen) return;
   const next = chosen?.range || null;
@@ -84,11 +94,13 @@
  }
 
  function openRange(target) {
+  if (rangeDialog.open) return;
   rangeTarget = target;
   const comparing = target === 'comparison';
   rangeTitle.textContent = comparing ? '选择同题记录的时间' : '选择统计时间';
-  const existing = comparing ? comparisonRange || hourRange || mainRange : mainRange;
-  const today = beijingDate.format(new Date());
+  const baseRange = selectedRange();
+  const existing = comparing ? comparisonRange || hourRange || baseRange : baseRange;
+  const today = todayInBeijing();
   startTime.value = existing?.start_at || (displayedFilters?.start_date || today)+'T00:00';
   endTime.value = existing?.end_at || (displayedFilters?.end_date || today)+'T23:59';
   singleDate.value = endTime.value.slice(0,10);
@@ -99,18 +111,15 @@
  }
 
  function showRanges() {
-  editTime.hidden = !mainRange;
+  days.value = mainRange ? 'custom' : preset;
+  editTime.textContent = mainRange ? '修改时段' : '具体时间';
   returnRangeButton.hidden = !returnRange;
   compareTime.setAttribute('aria-label', '筛选同题记录时间');
   $('#insights-comparison-time-label').textContent = comparisonRange ? labelRange(comparisonRange) : '跟随统计时间';
-  showHourOptions();
+  syncHourOptions();
  }
 
  days.onchange = () => {
-  if (days.value === 'custom') {
-   openRange('main');
-   return;
-  }
   preset = days.value;
   mainRange = hourRange = returnRange = null;
   showRanges();
@@ -130,14 +139,12 @@
   if (!returnRange) return;
   ({preset,mainRange} = returnRange);
   returnRange = hourRange = null;
-  days.value = mainRange ? 'custom' : preset;
   showRanges();
   days.focus({preventScroll:true});
   window.refreshInsights();
  };
  showRanges();
  rangeDialog.addEventListener('close', () => {
-  if (rangeTarget === 'main' && !mainRange && days.value === 'custom') days.value = preset;
   window.WorkspaceVersion?.saved($('#insight-time-form'));
  });
  $('#insight-time-form').onsubmit = event => {
@@ -258,19 +265,21 @@
    returnRange ||= {preset,mainRange};
    mainRange = wholeDay(day);
    hourRange = null;
-   days.value = 'custom';
    showRanges();
    window.refreshInsights();
   },
   selectHour,
   hasFocusedHour() { return Boolean(hourRange); },
-  mainParams() { return {days:preset, ...(hourRange || mainRange)}; },
+  mainParams() {
+   syncHourOptions();
+   return {days:preset, ...(hourRange || mainRange)};
+  },
   comparisonParams() {
    return comparisonRange ? {comparison_start_at:comparisonRange.start_at, comparison_end_at:comparisonRange.end_at} : {};
   },
   comparisonKey(params) {
    return JSON.stringify([params.get('channel'),params.get('platform'),params.get('scope'),
-    comparisonRange || hourRange || mainRange || preset]);
+    comparisonRange || hourRange || mainRange || (preset === '1' ? todayInBeijing() : preset)]);
   },
   acceptsMain(filters) {
    const range = hourRange || mainRange;
@@ -282,7 +291,8 @@
   showPeriod(filters) {
    displayedFilters = filters;
    const hasTime = filters.start_at && filters.end_at;
-   const span = hasTime ? labelRange(filters) : `${filters.start_date} 至 ${filters.end_date}`;
+   const span = hasTime ? labelRange(filters) : preset === '1' ? `今天 · ${filters.start_date}`
+    : `${filters.start_date} 至 ${filters.end_date}`;
    periodLabel.hidden = false;
    periodLabel.textContent = hasTime && isWholeDay(filters) ? `${filters.start_date} 全天` : span;
   },

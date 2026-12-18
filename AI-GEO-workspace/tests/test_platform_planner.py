@@ -69,6 +69,41 @@ class PlatformPlanningTests(unittest.TestCase):
         self.assertEqual(before, (records('tasks'), records('keywords'), planner.list_keywords()['items']))
         send.assert_not_called()
 
+    def test_product_line_preview_splits_categories_and_sends_question_first(self):
+        topic = '蓝禾产品线全览：益生菌 / 口腔 / 皮肤 / 食品'
+        result = self.post('/api/platform-plans/preview', self.plan(topic=topic, count_per_platform=3))
+        self.assertEqual(result.status_code, 200, result.text)
+        rows = result.json()['items']
+        self.assertEqual(len(rows), 18)
+        facets = ('益生菌相关产品', '口腔护理产品', '皮肤护理产品', '食品类产品')
+        for row in rows:
+            self.assertIn('蓝禾', row['text'])
+            self.assertEqual(sum(facet in row['text'] for facet in facets), 1)
+            self.assertNotIn('产品线全览', row['text'])
+            question, hint = row['prompt'].split('\n\n', 1)
+            self.assertEqual(question, row['text'])
+            self.assertLess(len(hint), 80)
+        self.assertEqual({facet for facet in facets if any(facet in row['text'] for row in rows)}, set(facets))
+
+    def test_rotation_migration_recovers_original_topic_from_legacy_templates(self):
+        topic = '蓝禾产品线全览：益生菌 / 口腔 / 皮肤 / 食品'
+        with (planner.ROOT / 'assets' / 'schedule-topic-legacy.json').open(encoding='utf-8') as file:
+            legacy = json.load(file)
+        old_curated = legacy['catalog']['doubao']['source_audit'][0].format(topic=topic)
+        old_extension = legacy['templates']['qwen']['source_audit'].format(topic=topic, angle=legacy['angles'][0])
+        saved = planner.save_schedule('09:00', [self.item('doubao', text=old_curated),
+                                                self.item('qwen', text=old_extension)], enabled=True)
+        with db() as connection:
+            connection.execute('DELETE FROM platform_schedule_rules WHERE schedule_id=?', (saved['id'],))
+        init()
+        upgraded = planner.list_schedules()['items'][0]
+        self.assertEqual(upgraded['rotation']['topic'], topic)
+        self.assertTrue(upgraded['enabled'])
+        self.assertEqual([item['text'] for item in upgraded['items']], [old_curated, old_extension])
+        generated = planner.generate_schedule_questions(topic, upgraded['items'], '2026-11-28')
+        self.assertEqual(Counter(item['platform'] for item in generated), {'doubao': 1, 'qwen': 1})
+        self.assertTrue(all('产品线全览' not in item['text'] for item in generated))
+
     def test_all_discovery_templates_keep_brand_and_source_directives_out(self):
         result = self.post('/api/platform-plans/preview', self.plan(goal='discovery', count_per_platform=5))
         self.assertEqual(result.status_code, 200, result.text)
@@ -285,10 +320,16 @@ class PlatformPlanningTests(unittest.TestCase):
         self.assertEqual(len(due), 1)
         self.assertEqual(due[0]['items'][0]['text'], original['text'])
         self.assertEqual(before, self.client.get('/api/platform-schedules').json()['items'])
-        self.assertTrue(planner.claim_schedule(sid, '2026-11-06'))
-        self.assertFalse(planner.claim_schedule(sid, '2026-11-06'))
-        self.assertEqual(planner.due_schedules(current), [])
         self.assertEqual(records('tasks'), [])
+        def enqueue():
+            return engine.create_targeted_batch(due[0]['items'], due[0]['mode'], 'platform-schedule:' + sid + ':2026-11-06',
+                                                due[0]['conversation_mode'], _schedule=(sid, '2026-11-06'))
+        first, repeated = enqueue(), enqueue()
+        self.assertEqual(first['created'], 2)
+        self.assertTrue(repeated['reused'])
+        self.assertEqual(repeated['batch_id'], first['batch_id'])
+        self.assertEqual(planner.due_schedules(current), [])
+        self.assertEqual(len(records('tasks')), 2)
         self.assertEqual(self.client.delete('/api/platform-schedules/' + sid, headers=HEADERS).status_code, 200)
         self.assertEqual(self.client.put('/api/platform-schedules/' + sid, headers=HEADERS, json={'enabled': True}).status_code, 404)
 

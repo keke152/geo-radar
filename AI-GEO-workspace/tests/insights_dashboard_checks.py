@@ -10,7 +10,7 @@ the application, read runtime/.env, open an account, or create/send tasks.
 from __future__ import annotations
 
 import argparse
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 import mimetypes
 from pathlib import Path
 import re
@@ -196,6 +196,7 @@ class InsightsDashboardChecks(unittest.TestCase):
         self.page = self.context.new_page()
         self.page.set_default_timeout(8000)
         self.page.on('pageerror', lambda error: self.page_errors.append(str(error)))
+        self.page.clock.set_fixed_time(datetime(2026, 11, 18, 16, 30, tzinfo=timezone.utc))
         self.page.goto(ORIGIN + '/#insights')
         self.page.wait_for_selector('#insights-dashboard')
         self.wait_ready()
@@ -455,9 +456,45 @@ class InsightsDashboardChecks(unittest.TestCase):
             dialog.locator('button[type="submit"]').click()
         self.page.wait_for_function('document.querySelector("#insights").getAttribute("aria-busy")==="false"')
 
+    def test_today_defaults_to_beijing_day_and_allows_custom_time_to_reopen(self):
+        self.page.set_viewport_size({'width': 954, 'height': 893})
+        self.page.reload()
+        self.wait_ready()
+        self.assertEqual(self.page.locator('#insights-days').input_value(), '1')
+        self.assertEqual(self.insight_requests[-1]['days'], '1')
+        self.assertEqual(self.page.locator('#insight-samples').inner_text(), '7')
+        self.assertIn('days=1', self.page.locator('#insights-export').get_attribute('href'))
+
+        hour = self.page.get_by_role('combobox', name='统计时段')
+        self.assertEqual(hour.input_value(), 'all')
+        self.assertEqual(hour.locator('option').count(), 25)
+        with self.page.expect_response(lambda response: urlsplit(response.url).path == '/api/insights'):
+            hour.select_option('23')
+        self.page.wait_for_function('document.querySelector("#insight-samples").textContent==="0"')
+        self.assertEqual(self.insight_requests[-1]['start_at'], '2026-11-19T23:00')
+        with self.page.expect_response(lambda response: urlsplit(response.url).path == '/api/insights'):
+            hour.select_option('all')
+        self.wait_ready()
+
+        opener = self.page.get_by_role('button', name='具体时间', exact=True)
+        dialog = self.page.get_by_role('dialog', name='选择统计时间')
+        for _ in range(2):
+            opener.click()
+            dialog.wait_for()
+            self.assertEqual(dialog.get_by_label('日期', exact=True).input_value(), '2026-11-19')
+            self.assertEqual(self.page.locator('#insights-days').input_value(), '1')
+            dialog.get_by_role('button', name='取消', exact=True).click()
+            dialog.wait_for(state='hidden')
+        opener.click()
+        self.apply_insight_time('2026-11-19T09:00', '2026-11-19T12:00')
+        self.assertEqual(self.page.locator('#insights-days').input_value(), 'custom')
+        self.page.get_by_role('button', name='修改时段', exact=True).click()
+        dialog.wait_for()
+        self.assertEqual(dialog.get_by_label('开始时间').input_value(), '2026-11-19T09:00')
+
     def test_exact_time_updates_dashboard_and_export_while_comparison_override_is_independent(self):
         self.comparison_count = 12
-        self.page.locator('#insights-days').select_option('custom')
+        self.page.get_by_role('button', name='具体时间', exact=True).click()
         self.apply_insight_time('2026-11-18T00:00', '2026-11-18T20:00')
         self.assertEqual(self.page.locator('#insight-samples').inner_text(), '2')
         self.assertIn('2026-11-18 20:00', self.page.locator('#insight-filter-period').inner_text())
@@ -481,7 +518,7 @@ class InsightsDashboardChecks(unittest.TestCase):
     def test_whole_day_dialog_requires_confirm_and_cancel_preserves_range(self):
         current_period = self.page.locator('#insight-filter-period')
         before = current_period.inner_text()
-        self.page.locator('#insights-days').select_option('custom')
+        self.page.get_by_role('button', name='具体时间', exact=True).click()
         dialog = self.page.get_by_role('dialog', name='选择统计时间')
         dialog.get_by_role('button', name='选一天').click()
         date_input = dialog.get_by_label('日期', exact=True)
@@ -504,7 +541,7 @@ class InsightsDashboardChecks(unittest.TestCase):
 
     def test_old_service_cannot_silently_display_inaccurate_exact_time_data(self):
         self.legacy_insight_dates = True
-        self.page.locator('#insights-days').select_option('custom')
+        self.page.get_by_role('button', name='具体时间', exact=True).click()
         self.apply_insight_time('2026-11-18T00:00', '2026-11-18T20:00')
         self.assertEqual(self.page.locator('#insight-samples').inner_text(), '—')
         self.assertIsNone(self.page.locator('#insights-export').get_attribute('href'))
@@ -573,7 +610,7 @@ class InsightsDashboardChecks(unittest.TestCase):
         self.assertNotIn('start_at', self.insight_requests[-1])
 
     def test_partial_hour_labels_and_missing_data_are_distinct_from_zero_counts(self):
-        self.page.locator('#insights-days').select_option('custom')
+        self.page.get_by_role('button', name='具体时间', exact=True).click()
         self.apply_insight_time('2026-11-18T08:30', '2026-11-18T10:15')
         trend = self.page.locator('#insights-trend')
         hour = self.page.get_by_role('combobox', name='统计时段')
@@ -594,7 +631,7 @@ class InsightsDashboardChecks(unittest.TestCase):
 
     def test_platform_metric_prompts_preserve_current_filters_and_open_original_snapshot(self):
         self.set_metric('official_links')
-        self.page.locator('#insights-days').select_option('custom')
+        self.page.get_by_role('button', name='具体时间', exact=True).click()
         self.apply_insight_time('2026-11-18T09:00', '2026-11-18T11:00')
         self.platform_row('deepseek').get_by_role('button', name=re.compile('查看提示词')).click()
         dialog = self.page.locator('#insight-prompts-dialog')
@@ -695,9 +732,14 @@ class InsightsDashboardChecks(unittest.TestCase):
         context.route('**/*', self.route)
         page = context.new_page()
         page.on('pageerror', lambda error: self.page_errors.append(str(error)))
+        page.clock.set_fixed_time(datetime(2026, 11, 18, 16, 30, tzinfo=timezone.utc))
         page.goto(ORIGIN + '/#insights')
+        page.locator('#dashboard-trend-hour').wait_for(state='visible')
+        with page.expect_response(lambda response: urlsplit(response.url).path == '/api/insights'):
+            page.locator('#insights-days').select_option('7')
+        page.wait_for_function('document.querySelector("#insights").getAttribute("aria-busy")==="false"')
         trend = page.locator('#insights-trend')
-        chart = trend.locator('svg')
+        chart = trend.locator('svg.dashboard-trend-svg')
         picker = trend.get_by_label('查看日期', exact=True)
         tooltip = trend.locator('[data-dashboard-tooltip]')
         chart.scroll_into_view_if_needed()

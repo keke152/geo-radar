@@ -2,12 +2,12 @@ import os,httpx
 from config import PLATFORMS
 from browser_bridge import NeedsSetup
 
-async def api_send(pid,config,prompt,client=None,messages=None):
+async def api_send(pid,config,prompt,client=None,messages=None,*,max_tokens=2200):
  provider=PLATFORMS[pid]
  if not provider['api']:raise NeedsSetup('该平台仅保留网页通道；不把其他模型API当作该消费端的结果')
  key=os.getenv(provider['env'],'').strip()
  if not key or not config['model'].strip():raise NeedsSetup(f"请在本机.env配置{provider['env']}，并填写该平台控制台可用的模型ID")
- payload={'model':config['model'],'messages':messages or [{'role':'user','content':prompt}],'stream':False,'max_tokens':2200}
+ payload={'model':config['model'],'messages':messages or [{'role':'user','content':prompt}],'stream':False,'max_tokens':max_tokens}
  endpoint=provider['api'];headers={'Authorization':'Bearer '+key}
  if pid=='qwen' and config['search_enabled']:payload['enable_search']=True
  async def request(session):

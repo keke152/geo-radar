@@ -25,7 +25,11 @@
   "qwen": {
     "user": "[class*='message-select-wrapper-question-']",
     "assistant": "[class*='message-select-wrapper-answer-']",
-    "content": ".markdown-pc-special-class",
+    "content": ".answer-common-card .markdown-pc-special-class",
+    "card_selector": ".qk-md-has-multi-modal:has(> div > script[type='application/json'])",
+    "require_content": true,
+    "require_content_done": true,
+    "missing_notice": "^(?:该)?对话不存在[。！!]?$",
     "done": ".qk-markdown-complete"
   },
   "yuanbao": {

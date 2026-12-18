@@ -1,0 +1,24 @@
+[Unit]
+Description=GEO Radar (loopback, API tasks)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=georadar
+Group=georadar
+WorkingDirectory=/opt/geo-radar
+Environment=PYTHONUTF8=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/geo-radar/.venv/bin/python /opt/geo-radar/geo_server.py run --home /var/lib/geo-radar/data --port 8020 --low-memory
+Restart=on-failure
+RestartSec=15
+TimeoutStopSec=75
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/geo-radar/data
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

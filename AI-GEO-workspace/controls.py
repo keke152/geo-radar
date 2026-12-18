@@ -2,13 +2,18 @@
 
 DOUBAO_EMPTY_HOME_SCAN=r'''()=>{
  const visible=e=>!!e&&!!e.getBoundingClientRect().width&&!!e.getBoundingClientRect().height&&getComputedStyle(e).visibility!=='hidden';
- const input=[...document.querySelectorAll('[data-testid="chat_input"] textarea,[data-testid="chat_input"] [contenteditable=true]')].find(visible);
+ const input=[...document.querySelectorAll('[data-testid="chat_input"] textarea,[data-testid="chat_input"] [contenteditable=true],.tiptap.ProseMirror[contenteditable=true]')].find(visible);
+ if(!input||document.querySelector('[data-message-role="user"],[data-message-role="assistant"],[data-testid="message_text_content"]'))return false;
  const welcome=[...document.querySelectorAll('h1,h2,h3,[role=heading],[class*=welcome],[class*=title]')].some(e=>visible(e)&&(e.innerText||'').trim()==='有什么我能帮你的吗？');
- const messages=[...document.querySelectorAll('[data-message-role="user"],[data-message-role="assistant"],[data-testid="message_text_content"]')].some(visible);
- return !!input&&welcome&&!messages;
+ // The current sidebar marks the wrapper disabled when the start page is already open.
+ const inactiveNew=[...document.querySelectorAll('nav [aria-disabled=true],nav button:disabled,[role=navigation] [aria-disabled=true]')].some(e=>
+  visible(e)&&[e,...e.querySelectorAll('[role=button],button,[aria-label],[title]')].some(n=>[n.innerText,n.getAttribute('aria-label'),n.title].some(s=>/^(?:新对话|开启新对话|新建对话|newchat)(?:[+⌘\s]*(?:ctrl|command|cmd|⌘)?[+\s]*[a-z])?$/i.test((s||'').replace(/\s+/g,'')))));
+ const greeting=[...document.querySelectorAll('[class*="greeting-text-"],[data-testid="chat-greeting"]')].some(e=>
+  visible(e)&&!e.closest('nav,aside,[role=navigation],article,[contenteditable=true]')&&Boolean(e.textContent.trim()));
+ return greeting||welcome||inactiveNew;
 }'''
 
-CONTROL_SCAN=r'''({config,include_candidates=false})=>{
+CONTROL_SCAN=r'''({config,include_candidates=false,draft_only=false})=>{
  const visible=e=>!!e&&!!e.getBoundingClientRect().width&&!!e.getBoundingClientRect().height&&getComputedStyle(e).visibility!=='hidden';
  const editor=e=>!!e&&(e.matches('textarea,input:not([type]),input[type=text],input[type=search]')||e.isContentEditable);
  const attr=e=>Object.fromEntries(['id','class','data-testid','aria-label','title','placeholder','role','type','disabled','aria-disabled','contenteditable','data-placeholder','data-slate-placeholder','data-slate-editor','data-lexical-editor','aria-hidden'].filter(k=>e.hasAttribute(k)).map(k=>[k,e.getAttribute(k)]));
@@ -49,7 +54,7 @@ CONTROL_SCAN=r'''({config,include_candidates=false})=>{
   }
   return null;
  };
- const disabled=e=>!!(e.disabled||e.getAttribute('aria-disabled')==='true'||/(^|[ _-])disabled([ _-]|$)/i.test(typeof e.className==='string'?e.className:'')||getComputedStyle(e).pointerEvents==='none');
+ const disabled=e=>!!(e.disabled||e.closest('[inert],[aria-disabled=true],fieldset:disabled')||/(^|[ _-])disabled([ _-]|$)/i.test(typeof e.className==='string'?e.className:'')||getComputedStyle(e).pointerEvents==='none');
  const meta=e=>({tag:e.tagName.toLowerCase(),attrs:attr(e),selector:selector(e)});
  const editors=[...document.querySelectorAll('textarea,input:not([type]),input[type=text],[contenteditable=true]')].filter(e=>visible(e)&&editor(e)&&!e.disabled&&!e.readOnly&&!/搜索|search/i.test((e.getAttribute('placeholder')||'')+' '+(e.getAttribute('aria-label')||'')));
  let composer=null;
@@ -73,6 +78,7 @@ CONTROL_SCAN=r'''({config,include_candidates=false})=>{
   return [...e.querySelectorAll('img,video,audio,[data-attachment],[data-mention],[contenteditable=false]')].some(n=>!decoration(n)&&visible(n));
  };
  const empty=!hasDraft(composer);
+ if(draft_only)return {composer_has_draft:!empty||editors.some(hasDraft)};
  const inspect=(css,kind)=>{
   if(kind==='send_button'&&!css&&config.send_key)return {state:'shortcut',message:'使用 '+config.send_key+' 快捷键（未点击发送）',found:false,enabled:false};
   if(!css)return {state:'unconfigured',message:kind==='reply_selector'?'未配置（可选）':'尚未配置',found:false,enabled:false};
@@ -84,6 +90,13 @@ CONTROL_SCAN=r'''({config,include_candidates=false})=>{
   const target=action(el,kind);
   if(!target)return {state:'wrong_target',message:editor(el)?(kind==='new_chat_selector'?'选中了输入框，并非新对话入口':'选中了输入框，并非发送按钮'):(kind==='new_chat_selector'?'只命中图标或普通区域，请选择新对话入口的完整按钮':'只命中图标或普通区域，请选择外层按钮'),found:false,enabled:false,tag:el.tagName.toLowerCase()};
   const inactive=disabled(target);
+  if(kind==='new_chat_selector'&&!inactive){
+   const rect=target.getBoundingClientRect(),x=rect.left+rect.width/2,y=rect.top+rect.height/2;
+   if(x>=0&&y>=0&&x<innerWidth&&y<innerHeight){
+    const top=document.elementFromPoint(x,y);
+    if(top&&!target.contains(top))return {state:'covered',message:'新对话入口被页面上的其他控件遮挡，请先检查专用窗口中的弹窗',found:true,enabled:false,selector:selector(target)};
+   }
+  }
   return {state:inactive?(empty&&kind==='send_button'?'awaiting_text':'disabled'):'found',message:inactive?(empty&&kind==='send_button'?'按钮已找到，输入文字后才启用':'按钮已找到，当前不可用'):'已找到可点击控件',found:true,enabled:!inactive,selector:selector(target),normalized:target!==el,tag:target.tagName.toLowerCase()};
  };
  const controls=Object.fromEntries(['composer','send_button','new_chat_selector','reply_selector'].map(key=>[key,inspect(config[key]||'',key)]));
@@ -100,7 +113,8 @@ CONTROL_SCAN=r'''({config,include_candidates=false})=>{
  if(editors.length===1)suggestions.composer=selector(editors[0]);
  if(send.length===1&&!controls.send_button.found)suggestions.send_button=selector(send[0]);
  if(fresh.length===1&&!controls.new_chat_selector.found)suggestions.new_chat_selector=selector(fresh[0]);
- const result={composer_found:!!composer,composer_editable:composerEditable,composer_in_view:!!rect&&rect.top>=0&&rect.left>=0&&rect.bottom<=innerHeight&&rect.right<=innerWidth,
+ const generating=actions.some(e=>!disabled(e)&&/停止生成|停止回答|停止输出|stop[ _-]?(?:generating|response)|stop[-_](?:button|btn)/i.test(label(e)));
+ const result={generation_active:generating,composer_found:!!composer,composer_editable:composerEditable,composer_in_view:!!rect&&rect.top>=0&&rect.left>=0&&rect.bottom<=innerHeight&&rect.right<=innerWidth,
   composer_empty:empty,viewport:{width:innerWidth,height:innerHeight},composer_box:rect?{x:Math.round(rect.x),y:Math.round(rect.y),width:Math.round(rect.width),height:Math.round(rect.height)}:null,
   send_found:controls.send_button.found,send_enabled:controls.send_button.enabled,send_state:controls.send_button.state,new_chat_found:controls.new_chat_selector.found,reply_found:controls.reply_selector.found,controls,suggestions};
  if(include_candidates){

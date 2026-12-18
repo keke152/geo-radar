@@ -16,7 +16,7 @@ body:not(.landing-view){background:var(--space-base);color:var(--space-text)}
 body>aside{background:linear-gradient(180deg,#0c1c30,#0a1829);border-color:#263c54}
 body>aside>.logo{color:#ecf6ff}
 body>aside .logo-mark{background:linear-gradient(140deg,#1b5578,#163a5a);border:1px solid #4d8eae;color:#a8e7ff;box-shadow:0 2px 16px #3586c61c}
-body>aside .logo small,body>aside>.nav-label{color:#9fb5ce}
+body>aside .logo small{color:#9fb5ce}
 body>aside>nav>a,body>aside>nav>a>span{color:#b5c8de}
 body>aside>nav>a:hover{background:#142c45;color:#eef9ff}
 body>aside>nav>a.active,body>aside>nav>a.active:hover{background:linear-gradient(100deg,#1a3e5b,#17314c);color:#a4e4ff}
@@ -45,8 +45,8 @@ body:not(.landing-view) .eyebrow{color:#99c9e8}
 .panel,.metrics article,.platform-card,.document-card,.insight-toolbar,.client-summary{
  background:linear-gradient(145deg,#12263d,#102136);border-color:#2b435e;box-shadow:0 6px 24px #020a141a,inset 0 1px #bde9ff05;
 }
-.panel-head p,.muted,.small-note,.side-guide li span,.records-feedback,.insights-feedback,
-.keyword-plan-info,.list-row small,.candidate-row small,.measurement-panel p,.empty-trend{color:#afc1d7}
+.panel-head p,.muted,.small-note,.records-feedback,.insights-feedback,
+.keyword-plan-info,.list-row small,.measurement-panel p{color:#afc1d7}
 .btn{background:#19334d;border-color:#41617e;color:#d4e5f3;box-shadow:inset 0 1px #d9f0ff05}
 .btn:hover{background:#22445f;border-color:#6184a3;color:#f0f9ff}
 .btn.primary{background:#86d8ff;border-color:#a1e2ff;color:#10283e;box-shadow:0 3px 16px #4bbaff16;font-weight:650}
@@ -101,9 +101,8 @@ form label:not(.check):not(.radio),.record-filters label,.insight-controls label
 
 /* Keywords, materials, platforms, statistics, schedules and settings. */
 .list-row,.document-card .row-actions,.insight-action,.guide-section{border-color:#2c4660}
-.list-row,.list-row b,.candidate-row .grow b,.platform-card h3,.guide-section h3{color:#e0edf9}
+.list-row,.list-row b,.platform-card h3,.guide-section h3{color:#e0edf9}
 .list-row time,.document-card .source{color:#a6bdd5}
-.candidate-score{color:#9ddfff}
 .keyword-plan-form{background:#12273d}
 .document-card .excerpt{color:#b6cbe0}
 .platform-symbol,.platform-card:nth-child(2) .platform-symbol,.platform-card:nth-child(3) .platform-symbol{
@@ -120,22 +119,10 @@ form label:not(.check):not(.radio),.record-filters label,.insight-controls label
 .task-measurement small{color:#a3bed5}
 .metrics strong,.brand-heading b{color:#e0f2ff}
 .metrics label,.metrics small,.brand-heading small{color:#b1c8df}
-.brand-monogram{background:#214661;border-color:#49718e;color:#a9e4ff}
-.insight-metrics article{border-top-color:#71bbdf}
-.matrix-answer{background:#142e46;border-color:#3e5f7c;color:#cbe1f3}
-.matrix-answer:hover{background:#21425e;border-color:#87bddc}
-.matrix-answer.has-brand{background:#193e3e;border-color:#4c8275;color:#aff0d8}
-.matrix-answer small,.insight-action p{color:#b0c7df}
-.not-measured{color:#9eb6cf}
-.insight-action b,.measurement-panel h2{color:#d8ebfa}
-.question-matrix th:first-child,.question-matrix td:first-child{color:#d2e5f5}
-.trend-legend,.trend-caption,.trend-axis,.trend-legend small,.trend-legend em{color:#adc5dc}
+.insight-metrics article{border-top-color:#71bbdf}.insight-action p{color:#b0c7df}
+.insight-action b,.measurement-panel h2{color:#d8ebfa}.trend-caption{color:#adc5dc}
 .chart-axis{fill:#aac2da}
-.chart-grid{stroke:#34506c}
-.trend-track{background:#0e2034}
-.trend-track i{background:#355f80}
-.trend-track b{background:#83cfbf}
-.record-format-note,.archive-intro,.archive-scope{color:#b9cee2}
+.chart-grid{stroke:#34506c}.archive-intro,.archive-scope{color:#b9cee2}
 .archive-preview{background:#18344e;border-color:#4d6d88;color:#d3e8f7}
 .archive-scope{background:#142c44}
 .trash-row{border-color:#344d67}
@@ -170,8 +157,7 @@ dialog .modal-head h2{color:#eef7ff}
 #platform-form #pick-status,#platform-form #guide-inspect,#capture-feedback{color:#afd3e9}
 #modal-close:hover{background:#244761;color:#c8f2ff}
 .toast{background:#214d6b;border-color:#6b9ab7;color:#effaff;box-shadow:0 6px 28px #020a164d}
-.client-update{background:#183b57;border-color:#567d9c;color:#d1e9fa;box-shadow:0 8px 30px #020a144d}
-.client-update button{background:#244c69;border-color:#7098b5;color:#d4f0ff}
+
 .workspace-connection-banner,.landing-view .workspace-connection-banner{background:#292e32f5;border-color:#8b784f;color:#f1dcae;box-shadow:0 10px 32px #01071155}
 .connection-banner-copy>p,.landing-view .connection-banner-copy>p{color:#dcc8a0}
 .workspace-connection-banner>button{background:#645330;border-color:#9f8551;color:#fff0ca}
@@ -232,9 +218,7 @@ body.landing-view,.landing-view{background:#091423;color:#edf6ff}
 #home .landing-local{font-size:10px;color:#a3bed7;margin-top:19px;gap:8px}
 #home .landing-local>i{background:#56728c}
 #home .landing-visual{height:500px;min-width:0;margin:0;max-width:none;background:transparent;border:0;border-radius:0;box-shadow:none;touch-action:none;overflow:visible}
-#home .landing-visual::before{inset:0;background:radial-gradient(ellipse at 50% 42%,#2a74af0b,transparent 68%);opacity:1;pointer-events:none}
-#home .map-atmosphere,#home .landing-core,#home .map-grid-floor,#home .landing-orbit{display:none}
-#home #geo-network{z-index:1}
+#home .landing-visual::before{inset:0;background:radial-gradient(ellipse at 50% 42%,#2a74af0b,transparent 68%);opacity:1;pointer-events:none}#home .landing-orbit{display:none}
 #home .geo-node{font-size:11px;padding:8px 11px;font-weight:550;border-radius:7px;border-color:#547d9b;background:#102a43eb;color:#dbf1ff;box-shadow:0 4px 15px #02091444,inset 0 1px #c3eeff0a;backdrop-filter:blur(8px)}
 #home .geo-node::before{width:5px;height:5px;background:#86bddf;margin-right:7px;box-shadow:0 0 7px #89d4ff44}
 #home .geo-node:hover,#home .geo-node:focus-visible,#home .geo-node.selected{background:#1b4768f2;color:#e4f8ff;border-color:#a2dcfa;box-shadow:0 3px 22px #72c7ff25}
@@ -245,18 +229,7 @@ body.landing-view,.landing-view{background:#091423;color:#edf6ff}
 #home .map-toolbar button:hover{background:#254c6a;border-color:#80b9d9;color:#e2f7ff}
 #home .map-instructions{bottom:58px;font-size:10px;letter-spacing:0;color:#acc7df}
 #home .map-instructions span{margin:0 6px;color:#729ab9}
-/* The selected satellite is a slim local-status strip, leaving the orbit unobstructed. */
-#home .network-selection{left:8px;right:8px;bottom:6px;min-height:42px;box-sizing:border-box;padding:6px 9px;background:#102a40d9;border-color:#3e607c;border-radius:8px;box-shadow:inset 0 1px #d3eeff05;gap:10px;backdrop-filter:blur(10px)}
-#home .selection-icon{display:none}
-#home .selection-text{display:flex;align-items:center;min-width:0;gap:11px}
-#home .selection-text>div{flex:none;min-width:0;gap:0}
-#home .selection-text b{font-size:12px;font-weight:600;color:#e6f4ff;white-space:nowrap}
-#home .selection-text>div>span{display:none}
-#home .selection-text p{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;line-height:1.6;color:#b8d0e4;margin:0}
-#home .network-selection>button{padding:6px 9px;min-height:28px;font-size:10px;background:#1a3b55;border-color:#507490;color:#d8efff;box-shadow:none;flex:none}
-#home .network-selection>button:hover{background:#2a536f;color:#ecfaff}
-#home .network-selection>button:disabled{opacity:.58;cursor:default}
-#home .coordinate-bottom{display:none}
+
 /* Orbit labels remain real buttons, with distinct local identifiers for each platform. */
 #home .geo-node{display:flex;align-items:center;gap:6px;max-width:108px;transition:background .2s,border-color .2s,color .2s,box-shadow .2s;will-change:transform}
 #home .geo-node::before{display:none}
@@ -274,7 +247,6 @@ body.landing-view,.landing-view{background:#091423;color:#edf6ff}
 #home .landing-platform-list>button,#home .landing-platform-list>span{font-size:14px;color:#c7dff2;font-weight:550;padding:7px 9px}
 #home .landing-platform-list>button>span{color:#97c9e9;font-size:10px;opacity:.8}
 #home .landing-platform-list>button:hover{background:#1c3b56;border-color:#4e7695;color:#bfeeff}
-#home .landing-platform-note{font-size:10px;line-height:1.7;color:#aac3da;margin:7px 0 0}
 #home .landing-capabilities{gap:16px;padding:28px 0}
 #home .landing-capability{padding:21px 18px;background:linear-gradient(135deg,#142e47bd,#10243bbb);border-color:#355774;border-radius:12px;gap:12px}
 #home .landing-capability:hover{background:#1b3a55;border-color:#638aa8;box-shadow:0 8px 24px #02091433;transform:translateY(-2px)}
@@ -299,9 +271,6 @@ body.landing-view,.landing-view{background:#091423;color:#edf6ff}
  #home .landing-description{font-size:13px}
  #home .landing-question button{font-size:11px;padding:10px 12px;gap:7px}
  #home .landing-question input{font-size:12px!important;padding:10px 7px!important}
- #home .network-selection{left:5px;right:5px;padding:6px 8px;gap:8px}
- #home .selection-icon{display:none}
- #home .network-selection>button{font-size:9px;padding:7px}
  #home .geo-node{font-size:10px;padding:7px 9px}
  #home .landing-capability{padding:18px 14px}
 }
@@ -322,9 +291,6 @@ body.landing-view,.landing-view{background:#091423;color:#edf6ff}
  #home .landing-visual{height:435px}
  #home .map-toolbar{left:8px;right:8px;font-size:9px}
  #home .map-instructions{font-size:9px;bottom:58px}
- #home .selection-text p{font-size:9px}
- #home .network-selection{bottom:6px}
- #home .coordinate-bottom{font-size:8px}
  #home .landing-platforms{padding:18px 0 16px}
  #home .landing-platform-list{margin-top:8px}
  #home .landing-platform-list>button,#home .landing-platform-list>span{font-size:13px;padding:6px}
@@ -355,19 +321,11 @@ body.landing-view,.landing-view{background:#091423;color:#edf6ff}
  #home .map-toolbar{font-size:9px;left:6px;right:6px;top:8px}
  #home .map-toolbar button{width:28px;height:28px}
  #home .map-instructions{bottom:58px;font-size:9px}
- #home .network-selection{left:0;right:0;bottom:6px;padding:6px 8px;min-height:42px}
- #home .selection-icon{display:none}
- #home .selection-text b{font-size:12px}
- #home .selection-text>div>span{font-size:8px}
- #home .selection-text p{font-size:9px}
- #home .network-selection>button{font-size:9px;padding:7px}
- #home .coordinate-bottom{bottom:9px;font-size:8px}
  #home .landing-platforms{padding:20px 0 18px}
  #home .landing-section-label{font-size:11px;letter-spacing:0;gap:10px}
  #home .landing-section-label>span{font-size:9px}
  #home .landing-platform-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px 13px;margin-top:11px}
  #home .landing-platform-list>button,#home .landing-platform-list>span{font-size:12px;padding:7px 0}
- #home .landing-platform-note{font-size:9px}
  #home .landing-capabilities{padding:22px 0;gap:12px}
  #home .landing-capability{padding:20px 17px;gap:12px}
  #home .landing-capability h2{font-size:14px}
@@ -384,8 +342,6 @@ body.landing-view,.landing-view{background:#091423;color:#edf6ff}
  #home .landing-copy h1{font-size:38px}
  #home .landing-flow li+li::before{margin:0 8px}
  #home .landing-local>span:last-child{display:none}
- #home .network-selection{padding:6px 8px;gap:7px}
- #home .selection-text{gap:8px}
  #home .geo-node{max-width:95px;gap:5px}
  #home .geo-node-satellite{width:16px;height:16px;border-radius:4px}
 }

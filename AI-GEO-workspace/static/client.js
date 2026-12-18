@@ -73,7 +73,7 @@
   try{localStorage.setItem('geo-compact-nav',compact?'1':'0');}catch{}
  };
  try{if(localStorage.getItem('geo-compact-nav')==='1'){document.body.classList.add('nav-compact');$('#client-menu-toggle').setAttribute('aria-expanded','false');}}catch{}
- $('#client-help').onclick=()=>showModal('使用帮助',`<div class="client-help"><h3>开始一次检查</h3><p>先连接平台，再输入主题。生成各平台独立问题，逐条编辑、预览后，再确认创建。</p><h3>三种检查目标</h3><p>渠道证据检查使用可调整的来源线索；自然发现不注入公司与品牌；品牌核对直接询问已确认的企业或品牌。不同问题不作为同题推荐排名。</p><h3>自动运行</h3><p>词库按平台保存；每日计划执行独立问题快照，只有启用后才发送。</p><p><a href="#home" id="client-product-help">产品介绍 →</a></p></div>`);
+ $('#client-help').onclick=()=>showModal('使用帮助',`<div class="client-help"><h3>开始一次检查</h3><p>先连接平台，再输入主题。生成各平台独立问题，逐条编辑、预览后，再确认创建。</p><h3>三种检查目标</h3><p>渠道证据检查使用可调整的来源线索；自然发现不注入公司与品牌；品牌核对直接询问已确认的企业或品牌。不同问题不作为同题推荐排名。</p><h3>自动运行</h3><p>每日新题沿用计划的主题、平台与条数，优先避开已问过的问题。固定问题计划沿用保存的题目。计划启用后才会定时执行。</p><p><a href="#home" id="client-product-help">产品介绍 →</a></p></div>`);
  document.addEventListener('click',event=>{if(event.target.closest('#client-product-help'))$('#modal').close();if(event.target.closest('[data-use-keyword]'))openComposer();});
  function selectGroup(value){
   group=value;
@@ -215,7 +215,7 @@
    platformFilter.disabled=false;
   }
   $('#client-status-text').textContent=data.current_task?'任务执行中':data.settings.paused?'队列已暂停':'就绪';
-  $('#client-status-meta').textContent=`今日 ${data.daily_budget.used} / ${data.daily_budget.limit} · 数据保存在此电脑`;
+  $('#client-status-meta').textContent=`今日 ${data.daily_budget.used} / ${data.daily_budget.limit} · ${data.server_mode==='preview'?'预览副本，只读':data.server_mode?'数据保存在服务器':'数据保存在此电脑'}`;
  };
  const onView=window.onWorkspaceView;
  window.onWorkspaceView=name=>{onView?.(name);if(name==='overview')refresh();};

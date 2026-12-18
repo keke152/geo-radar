@@ -8,10 +8,15 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import unicodedata
+from collections import Counter
 from datetime import date, datetime, timedelta, timezone
+from itertools import zip_longest
+from string import Formatter
 
 from config import PLATFORMS, ROOT, PLATFORM_BATCH_QUESTION_LIMIT, PLATFORM_SCHEDULE_QUESTION_LIMIT
-from domain import brand_hint
+from domain import brand_hint, brand_names
+from schedule_question_bank import legacy_intent, schedule_candidates
 from storage import db, get_meta, ident, now, records
 
 CST = timezone(timedelta(hours=8))
@@ -33,44 +38,98 @@ DAILY_TOPICS = (
 # Longer schedules keep the curated questions first, then cover distinct
 # verification angles using each platform's established research focus.
 SCHEDULE_ANGLES = (
-    '适用范围', '关键术语的含义', '实际使用条件', '适合关注的人群', '使用限制',
-    '产品或服务规格', '成分或构成', '价格和额外费用', '选择依据', '不同方案的取舍',
-    '常见误解', '购买前需要确认的事项', '真实使用体验', '质量证明', '独立评价',
-    '企业主体与责任', '授权范围', '交付条件', '售后与退换', '信息来源',
-    '材料的发布时间', '新旧说明之间的差异', '宣传表述的证据', '例外与风险', '仍待证实的信息',
+    '适用人群', '包装规格', '配料表', '实际用法', '使用限制',
+    '适用场景', '储存条件', '价格', '额外费用', '退换规则',
+    '使用时间', '售后联系方式', '购买渠道', '保质期', '原料来源',
+    '生产方', '授权信息', '发货条件', '使用体验', '外包装变化',
+    '说明书更新时间', '新旧版本的区别', '宣传说法', '常见误区', '购买前需要确认的事',
 )
 SCHEDULE_TEMPLATES = {
     'doubao': {
-        'source_audit': '围绕「{topic}」，消费者看到涉及{angle}的说明后，如何查到原始介绍并确认是谁发布的？',
-        'discovery': '普通消费者了解「{topic}」时，怎样判断{angle}？请结合日常选择场景给出具体检查项。',
-        'brand_check': '「{brand}」与「{topic}」相关的消费者说明里，关于{angle}有哪些可以核对的内容？',
+        'source_audit': '想了解{topic}的{angle}，哪儿能看到原来的说明？',
+        'discovery': '选{topic}时，{angle}这点怎么看？',
+        'brand_check': '{brand}有没有公开说过{topic}的{angle}？',
     },
     'deepseek': {
-        'source_audit': '核查「{topic}」的{angle}时，有哪些独立证据可以与企业公开说明交叉印证？请写明证据局限。',
-        'discovery': '比较「{topic}」相关选项的{angle}时，哪些结论有证据支撑？请区分事实、推断和缺失信息。',
-        'brand_check': '围绕「{brand}」及「{topic}」的{angle}，公开材料中哪些说法相互印证，哪些仍缺证据？',
+        'source_audit': '关于{topic}的{angle}，有什么原始资料可以拿来对照？',
+        'discovery': '比较不同的{topic}时，{angle}会影响选择吗？',
+        'brand_check': '{brand}关于{topic}的{angle}，有哪些公开依据可以核对？',
     },
     'kimi': {
-        'source_audit': '研读「{topic}」公开资料中的{angle}，可从哪些原文段落核对具体说法？请注明文件和段落位置。',
-        'discovery': '整理一份有关「{topic}」的研读提纲，关于{angle}需要记录哪些信息，遇到信息缺失怎样标记？',
-        'brand_check': '从「{brand}」与「{topic}」有关的公开资料中提取{angle}的可核实表述，按材料及时间列出。',
+        'source_audit': '哪份公开资料提到了{topic}的{angle}？',
+        'discovery': '想弄懂{topic}的{angle}，从哪里查比较靠谱？',
+        'brand_check': '哪份{brand}的公开说明写到了{topic}的{angle}？',
     },
     'qwen': {
-        'source_audit': '在核对「{topic}」的公开商品或服务说明时，{angle}应在哪些具体条目确认？请给出可核验线索。',
-        'discovery': '为「{topic}」做选品对比时，怎样把{angle}转成可比较的指标？请列出需要补齐的信息。',
-        'brand_check': '核对「{brand}」关于「{topic}」的产品或服务披露时，{angle}有哪些明确字段和需要追问的地方？',
+        'source_audit': '商品页或产品说明里有写{topic}的{angle}吗？',
+        'discovery': '挑{topic}的时候，怎么在商品页看懂{angle}？',
+        'brand_check': '在哪里能看到{brand}对{topic}的{angle}的说明？',
     },
     'yuanbao': {
-        'source_audit': '在微信生态及其他公开渠道核查「{topic}」的{angle}，如何区分发布原文、转载和无法核实的说法？',
-        'discovery': '如果要向合作方解释「{topic}」的{angle}，哪些信息适合做简明说明，哪些需要对方进一步确认？',
-        'brand_check': '「{brand}」对外提供的「{topic}」介绍和沟通资料中，关于{angle}的说明能否相互对应？',
+        'source_audit': '有没有公开的微信文章说过{topic}的{angle}？',
+        'discovery': '有人问{topic}的{angle}，怎么解释比较好懂？',
+        'brand_check': '{brand}有没有发过文章讲{topic}的{angle}？',
     },
     'zhihu': {
-        'source_audit': '对照公开问答中关于「{topic}」的{angle}讨论，哪些是回答者经验，哪些有可查的原始依据？',
-        'discovery': '在讨论「{topic}」的{angle}时，有哪些容易混淆的观点？请说明各自的判断依据和适用边界。',
-        'brand_check': '公开问答中涉及「{brand}」与「{topic}」的{angle}说法，哪些可被原始资料验证，哪些属于个人判断？',
+        'source_audit': '关于{topic}的{angle}，公开问答里有没有人贴过出处？',
+        'discovery': '有人了解{topic}吗？选的时候需要特别留意{angle}吗？',
+        'brand_check': '聊到{brand}和{topic}的{angle}时，哪些说法有出处？',
     },
 }
+
+
+COOPERATION_ANGLES = (
+    '合作条件', '首次进货量', '合作费用', '试销安排', '供货价',
+    '结算方式', '区域限制', '供货安排', '补货周期', '发货时间',
+    '退换货规则', '售后分工', '资质要求', '品牌授权', '签约流程',
+    '保证金', '首批商品组合', '线上销售限制', '门店扶持', '日常培训',
+    '库存压力', '运费', '损耗处理方式', '合作期限', '解约条件',
+    '调价通知', '结款周期', '断货处理方式', '续约条件', '申请资格',
+    '试销期限', '合同里的注意事项', '样品费用', '临时缺货的替代办法',
+    '发票开具', '补货起订量', '到货验收', '过期库存处理', '活动折扣',
+    '宣传素材使用权限', '货架陈列要求', '线下培训频率', '跨区调货', '经销资格变更',
+)
+COOPERATION_TEMPLATES = {
+    'doubao': (
+        '想了解{topic}，哪儿有公开的说明能看{angle}？',
+        '如果是第一次接触{topic}，{angle}该怎么问？',
+        '能在{brand}的公开介绍里查到{topic}的{angle}吗？',
+    ),
+    'deepseek': (
+        '关于{topic}的{angle}，有什么公开条款可对照？',
+        '比较{topic}的几种方案时，{angle}怎么判断比较公平？',
+        '{brand}如果有{topic}的公开方案，原文是怎么说{angle}的？',
+    ),
+    'kimi': (
+        '哪份公开的{topic}资料提到了{angle}？',
+        '刚开始了解{topic}，有什么资料能把{angle}讲明白？',
+        '{brand}公开发过哪些{topic}资料？想看里面关于{angle}的说明。',
+    ),
+    'qwen': (
+        '如果能找到{topic}的公开申请页，上面会写清楚{angle}吗？',
+        '准备做{topic}，怎么看{angle}是不是自己能接受的？',
+        '{brand}的{topic}公开条件里，{angle}有没有写明？',
+    ),
+    'yuanbao': (
+        '有没有公众号发过{topic}的公开说明，里面提到{angle}的？',
+        '和门店聊{topic}之前，{angle}要先了解哪些情况？',
+        '有{brand}公开发布的{topic}介绍吗？想看关于{angle}的原话。',
+    ),
+    'zhihu': (
+        '公开问答里有人聊过{topic}的{angle}吗？有没有放出原始依据？',
+        '做{topic}的实际经历里，{angle}容易踩什么坑？',
+        '有人讨论过{brand}与{topic}有关的{angle}吗？有可查的出处吗？',
+    ),
+}
+COOPERATION_GOALS = ('source_audit', 'discovery', 'brand_check')
+
+
+def _cooperation_topic(topic):
+    return re.search(r'经销|招商|加盟|代理合作|门店合作|渠道合作', topic) is not None
+
+
+def _cooperation_template(platform, goal):
+    return COOPERATION_TEMPLATES[platform][COOPERATION_GOALS.index(goal)]
 
 
 def normalize(text):
@@ -123,7 +182,7 @@ def _catalog_map():
     return data, {item['id']: item for item in data['items']}
 
 
-def normalize_item(value, data=None, mapping=None):
+def normalize_item(value, data=None, mapping=None, *, profile=None):
     if not isinstance(value, dict):
         raise ValueError('每条关键词须独立填写平台与问题')
     if data is None or mapping is None:
@@ -132,8 +191,10 @@ def normalize_item(value, data=None, mapping=None):
     _platforms([pid])
     goal = _goal(value.get('goal', 'source_audit'))
     text = _text(value.get('text', ''), '问题', 160)
-    if goal == 'discovery' and brand_hint(text, get_meta('profile')):
-        raise ValueError('自然发现问题不能带本企业、品牌或官网提示；请改为品牌信息核对')
+    if goal == 'discovery':
+        profile = get_meta('profile') if profile is None else profile
+        if brand_hint(text, profile):
+            raise ValueError('自然发现问题不能带本企业、品牌或官网提示；请改为品牌信息核对')
     strategy = mapping[pid]
     focus = strategy['focus']
     if value.get('source_focus') and value['source_focus'] != focus:
@@ -153,6 +214,31 @@ def _no_broadcast(items):
         by_text[key] = item['platform']
 
 
+def _planning_topics(topic, goal, profile):
+    """Use an explicit product-line list as individual question subjects."""
+    match = re.fullmatch(
+        r'(.+?)(?:的)?(?:产品线(?:全览|一览|概览)?|全系列产品|产品(?:全览|一览|概览))[：:]\s*(.+)',
+        topic,
+    )
+    if not match:
+        return (topic,)
+    subject, list_text = match.groups()
+    parts = tuple(dict.fromkeys(part.strip() for part in re.split(r'[/／、，]', list_text)))
+    if not 2 <= len(parts) <= 8 or any(not re.fullmatch(r'[\w -]{1,16}', part) for part in parts):
+        return (topic,)
+    labels = {
+        '口腔': '口腔护理产品', '皮肤': '皮肤护理产品',
+        '益生菌': '益生菌相关产品', '食品': '食品类产品',
+    }
+    facets = tuple(labels.get(part, part if part.endswith(('产品', '食品', '用品', '系列')) else f'{part}相关产品')
+                   for part in parts)
+    brand_keys = {_schedule_question_key(name) for name in
+                  [profile.get('brand_name', ''), profile['company_name'], *profile.get('brand_aliases', [])]}
+    if goal == 'brand_check' and _schedule_question_key(subject) in brand_keys:
+        return facets
+    return tuple(f'{subject.strip()}的{facet}' for facet in facets)
+
+
 def _draft_items(topic, platforms, goal, count_per_platform, *, scheduled=False):
     topic = _text(topic, '选题', 160)
     platforms = _platforms(platforms)
@@ -167,17 +253,23 @@ def _draft_items(topic, platforms, goal, count_per_platform, *, scheduled=False)
     values = {'topic': topic, 'business': profile['business'].strip(), 'brand': profile.get('brand_name') or profile['company_name'],
               'company': profile['company_name'], 'domain': profile['domain']}
     items = []
-    for pid in platforms:
+    topics = _planning_topics(topic, goal, profile)
+    for index, pid in enumerate(platforms):
         strategy = mapping[pid]
-        templates = strategy.get('templates', {}).get(goal, [])
+        if len(topics) == 1 and _cooperation_topic(topic):
+            pattern = _cooperation_template(pid, goal)
+            angles = COOPERATION_ANGLES[index:] + COOPERATION_ANGLES[:index]
+            templates = [pattern.replace('{angle}', angle) for angle in angles]
+        else:
+            templates = strategy.get('templates', {}).get(goal, [])
         if scheduled and len(templates) < count_per_platform:
             extension = SCHEDULE_TEMPLATES[pid][goal]
             templates = [*templates, *(extension.replace('{angle}', angle) for angle in SCHEDULE_ANGLES)]
         if len(templates) < count_per_platform:
             raise ValueError(f'{PLATFORMS[pid]["name"]}的有效选题不足，请减少数量')
-        for template in templates[:count_per_platform]:
+        for offset, template in enumerate(templates[:count_per_platform]):
             try:
-                text = template.format(**values)
+                text = template.format(**{**values, 'topic': topics[(index + offset) % len(topics)]})
             except (KeyError, ValueError) as exc:
                 raise ValueError('本地问题模板格式有误') from exc
             if len(text) > 160:
@@ -187,8 +279,18 @@ def _draft_items(topic, platforms, goal, count_per_platform, *, scheduled=False)
     return topic, items
 
 
-def preview_plan(topic, platforms, goal='source_audit', count_per_platform=1, *, scheduled=False):
-    topic, items = _draft_items(topic, platforms, goal, count_per_platform, scheduled=scheduled)
+def preview_plan(topic, platforms, goal='source_audit', count_per_platform=1, *, scheduled=False, cadence='fixed'):
+    if scheduled and cadence == 'rotation':
+        platforms = _platforms(platforms)
+        if not isinstance(count_per_platform, int) or not 1 <= count_per_platform <= PLATFORM_SCHEDULE_QUESTION_LIMIT:
+            raise ValueError(f'每个平台请选择 1 至 {PLATFORM_SCHEDULE_QUESTION_LIMIT} 个问题')
+        entries = [{'platform': pid, 'goal': goal} for pid in platforms for _ in range(count_per_platform)]
+        topic = _text(topic, '选题', 160)
+        items = generate_schedule_questions(topic, entries, datetime.now(CST).date().isoformat())
+        if len(items) != len(entries):
+            raise ValueError('该主题可用的提问角度不足，请缩短或细化主题，或减少每平台条数')
+    else:
+        topic, items = _draft_items(topic, platforms, goal, count_per_platform, scheduled=scheduled)
     # Engine owns final prompt construction/validation. Import locally to keep
     # schedule integration independent of module import order.
     from engine import prepare_targeted_items
@@ -196,6 +298,167 @@ def preview_plan(topic, platforms, goal='source_audit', count_per_platform=1, *,
     return {'topic': topic, 'goal': goal, 'items': [{key: item[key] for key in (*ITEM_FIELDS, 'prompt')} for item in prepared],
             'count': len(items), 'routing': 'per_platform',
             'note': '本地草案，尚未保存或发送。每个平台使用独立问题；来源核验不计入自然发现率。'}
+
+
+# Recognize questions written by the previous rotation engine, including
+# those with a follow-up attached to the same base question.
+ROTATION_ANGLES = (
+    *SCHEDULE_ANGLES,
+    '入门选择', '日常维护', '长期花费', '比较便宜的选项', '常用规格',
+    '初次使用的准备', '规格差异', '单次用量', '价格变化', '起订量',
+    '停用时的注意事项', '开封后的保存', '随身携带', '使用时间限制',
+    '外包装上能看到的信息', '商品页没写清的地方', '选购时最容易漏看的信息',
+    '安全提示', '购买和使用阶段的区别', '补货方式', '不同地区的供应情况',
+    '生产批次信息', '质量检测资料', '配件或组合装', '门店介绍和线上说明的差别',
+    '费用明细', '试用装', '客服答复和书面说明的差别', '使用环境限制',
+    '可替换的产品', '尺寸或重量', '使用前后的清理', '使用搭配',
+    '到货检查', '运输过程中的要求', '使用后出现问题的处理',
+    '产品名称和包装上的标识', '公开介绍里的说法', '更正说明',
+    '常见购买顾虑', '公开介绍的发布时间', '商品详情中容易误解的地方',
+)
+ROTATION_FOLLOWUPS = {
+    'source_audit': (
+        '最早是哪家发的？', '有更新过的版本吗？', '有没有独立的来源？',
+        '最初什么时候公开的？', '有几篇是转发同一份资料吗？', '能看一下原文怎么写的吗？',
+        '哪些地方的说法对不上？', '有的话，想看正式发布的那份。', '有公开的补充说明吗？',
+    ),
+    'discovery': (
+        '预算有限时先看什么？', '平时使用，最常遇到的问题是什么？', '举个好理解的例子可以吗？',
+        '哪些情况不太适合？', '第一次选，最容易漏看什么？', '有没有简单的办法自己先试试？',
+        '用久一点会有区别吗？', '有什么常见误区？', '同类里面哪些条件值得比较？',
+    ),
+    'brand_check': (
+        '哪里能看到原话？', '这是什么时候说的？', '别的公开资料也这么写吗？',
+        '说的是所有型号还是其中几种？', '有没有注明由谁负责？', '商品页上找得到吗？',
+        '有没有更新过的说明？', '哪些地方没讲清楚？', '是品牌自己发的吗？',
+    ),
+}
+
+def _schedule_question_key(text):
+    return normalize(unicodedata.normalize('NFKC', text))
+
+
+def _schedule_intent_key(subject, intent, profile):
+    subject_key = _schedule_question_key(subject)
+    aliases = [_schedule_question_key(name) for name in brand_names(profile) if name]
+    if subject_key in aliases:
+        subject_key = aliases[0]
+    return f'{subject_key}:{intent}'
+
+
+def _legacy_question_base(text):
+    for suffixes in ROTATION_FOLLOWUPS.values():
+        for suffix in suffixes:
+            if text.endswith(suffix):
+                return text.removesuffix(suffix)
+    return text
+
+
+def _legacy_schedule_intents(subjects, historical_texts, profile):
+    if not historical_texts:
+        return set()
+    legacy = _legacy_schedule_templates()
+    values = {'business': profile['business'].strip(),
+              'brand': profile.get('brand_name') or profile['company_name'],
+              'company': profile['company_name'], 'domain': profile['domain']}
+    used = set()
+    for subject, cooperation in subjects:
+        angles = COOPERATION_ANGLES if cooperation else ROTATION_ANGLES
+        for pid, templates in SCHEDULE_TEMPLATES.items():
+            for goal, template in templates.items():
+                if cooperation:
+                    template = _cooperation_template(pid, goal)
+                patterns = [(template, angles)]
+                if legacy and not cooperation:
+                    patterns.append((legacy['templates'][pid][goal], legacy['angles']))
+                for pattern, available_angles in patterns:
+                    for angle in available_angles:
+                        intent = legacy_intent(angle, cooperation=cooperation)
+                        if intent is None:
+                            continue
+                        text = pattern.format(topic=subject, angle=angle, **values)
+                        if _schedule_question_key(text) in historical_texts:
+                            used.add(_schedule_intent_key(subject, intent, profile))
+    return used
+
+
+def _schedule_order(candidates, seed):
+    buckets = {}
+    for category, intent, text in sorted(candidates, key=lambda row: hashlib.sha256(
+            (seed + '\0' + row[1]).encode()).digest()):
+        buckets.setdefault(category, []).append((category, intent, text))
+    for row in zip_longest(*buckets.values()):
+        yield from (candidate for candidate in row if candidate is not None)
+
+
+def generate_schedule_questions(topic, entries, day, history=(), *, profile=None, used_intents=()):
+    """Fill each platform's saved slots with distinct, previously unused angles."""
+    topic = _text(topic, '选题', 160)
+    try:
+        day = date.fromisoformat(day).isoformat()
+    except (TypeError, ValueError) as exc:
+        raise ValueError('计划执行日期无效') from exc
+    groups = Counter((item['platform'], _goal(item['goal'])) for item in entries)
+    counts = Counter()
+    for (pid, _), count in groups.items():
+        counts[pid] += count
+    _platforms(list(counts))
+    if any(count > PLATFORM_SCHEDULE_QUESTION_LIMIT for count in counts.values()):
+        raise ValueError(f'每个平台最多{PLATFORM_SCHEDULE_QUESTION_LIMIT}条问题')
+    profile = get_meta('profile') if profile is None else profile
+    if any(goal == 'discovery' for _, goal in groups) and brand_hint(topic, profile):
+        raise ValueError('自然发现选题不能带企业、品牌或官网提示，请改选品牌信息核对')
+
+    historical_texts = set()
+    for _, text in history:
+        historical_texts.update((_schedule_question_key(text), _schedule_question_key(_legacy_question_base(text))))
+    goals = {goal for _, goal in groups}
+    topics_by_goal = {goal: _planning_topics(topic, goal, profile) for goal in goals}
+    cooperation = _cooperation_topic(topic)
+    legacy_subjects = {(subject, cooperation and len(topics) == 1)
+                       for topics in topics_by_goal.values() for subject in topics}
+    aliases = [name for name in brand_names(profile) if name]
+    if any(_schedule_question_key(subject) in map(_schedule_question_key, aliases)
+           for subject, _ in legacy_subjects):
+        legacy_subjects.update((alias, False) for alias in aliases)
+    used = set(used_intents) | _legacy_schedule_intents(legacy_subjects, historical_texts, profile)
+    options = {}
+    for goal, subjects in topics_by_goal.items():
+        candidates = []
+        for subject in subjects:
+            # Brand-check queues preserve the configured brand when the topic is a product line or market segment.
+            brand = profile.get('brand_name') or profile['company_name']
+            query_subject = subject
+            if goal == 'brand_check' and brand and not brand_hint(subject, profile):
+                query_subject = f'{brand}的{subject}'
+            for category, intent, text in schedule_candidates(query_subject, goal,
+                                                             cooperation=cooperation and len(subjects) == 1):
+                key = _schedule_intent_key(subject, intent, profile)
+                if len(text) <= 160 and key not in used and _schedule_question_key(text) not in historical_texts:
+                    if goal != 'discovery' or not brand_hint(text, profile):
+                        candidates.append((category, key, text))
+        options[goal] = candidates
+
+    # Interleave platform quotas so a depleted pool is shared across platforms.
+    queues = {group: _schedule_order(options[group[1]], f'{day}\0{group[0]}\0{group[1]}')
+              for group in groups}
+    data, mapping = _catalog_map()
+    selected = {group: [] for group in groups}
+    for slot in range(max(groups.values())):
+        for group, count in groups.items():
+            if slot >= count:
+                continue
+            pid, goal = group
+            for category, key, text in queues[group]:
+                text_key = _schedule_question_key(text)
+                if key in used or text_key in historical_texts:
+                    continue
+                item = normalize_item({'platform': pid, 'goal': goal, 'text': text}, data, mapping, profile=profile)
+                selected[group].append({**item, 'intent_key': key, 'category': category})
+                used.add(key)
+                historical_texts.add(text_key)
+                break
+    return [item for items in selected.values() for item in items]
 
 
 def list_keywords(platform=''):
@@ -334,27 +597,223 @@ def _decode_schedule(row):
     return row
 
 
+def _schedule_rotation(topic_info, items, mode, conversation_mode, profile):
+    topic = _text(topic_info['topic'], '主题', 160)
+    goal = topic_info.get('goal')
+    rotation = {'topic': topic}
+    if goal is not None:
+        rotation['goal'] = _goal(goal)
+    entries = schedule_question_entries(items, rotation)
+    sample = generate_schedule_questions(topic, entries, datetime.now(CST).date().isoformat(), profile=profile)
+    if len(sample) != len(entries):
+        raise ValueError('该主题可用的提问角度不足，请缩短或细化主题，或减少每平台条数')
+    from engine import prepare_targeted_items
+    prepare_targeted_items(sample, mode, conversation_mode, scheduled=True, profile=profile)
+    return rotation
+
+
+def schedule_question_entries(items, rotation):
+    goal = rotation.get('goal')
+    return [{**item, 'goal': goal or item.get('goal', 'source_audit')} for item in items]
+
+
+def _template_topic_pattern(template, values):
+    parts = []
+    seen_topic = False
+    for literal, field, _, _ in Formatter().parse(template):
+        parts.append(re.escape(literal))
+        if field == 'topic':
+            parts.append(r'(?P=topic)' if seen_topic else r'(?P<topic>.+?)')
+            seen_topic = True
+        elif field:
+            parts.append(re.escape(values[field]))
+    return re.compile(''.join(parts)) if seen_topic else None
+
+
+def _recover_schedule_topic(items, profile, strategy_map, legacy):
+    values = {'business': profile['business'].strip(), 'brand': profile.get('brand_name') or profile['company_name'],
+              'company': profile['company_name'], 'domain': profile['domain']}
+    common = None
+    patterns = {}
+    for item in items:
+        pid, goal = item['platform'], item['goal']
+        if (pid, goal) not in patterns:
+            curated = strategy_map[pid]['templates'][goal]
+            template = SCHEDULE_TEMPLATES[pid][goal]
+            expanded = [*curated, *(template.replace('{angle}', angle) for angle in SCHEDULE_ANGLES)]
+            cooperation = _cooperation_template(pid, goal)
+            expanded.extend(cooperation.replace('{angle}', angle) for angle in COOPERATION_ANGLES)
+            if legacy:
+                old_template = legacy['templates'][pid][goal]
+                expanded.extend(legacy['catalog'][pid][goal])
+                expanded.extend(old_template.replace('{angle}', angle) for angle in legacy['angles'])
+            patterns[pid, goal] = [pattern for text in expanded
+                                   if (pattern := _template_topic_pattern(text, values))]
+        matches = {match['topic'] for pattern in patterns[pid, goal]
+                   if (match := pattern.fullmatch(item['text']))}
+        common = matches if common is None else common & matches
+        if not common:
+            return None
+    if common and len(common) == 1:
+        return _text(common.pop(), '主题', 160)
+    return None
+
+
+def _legacy_schedule_templates():
+    try:
+        return json.loads((ROOT / 'assets' / 'schedule-topic-legacy.json').read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+
+
+def migrate_schedule_rotations(connection, profile):
+    """Restore the original topic only when the saved questions prove it."""
+    rows = connection.execute("""
+        SELECT s.id,s.items FROM platform_schedules AS s
+        LEFT JOIN platform_schedule_rules AS r ON r.schedule_id=s.id
+        WHERE r.schedule_id IS NULL
+    """).fetchall()
+    if not rows:
+        return
+    try:
+        _, strategy_map = _catalog_map()
+    except ValueError:
+        return
+    legacy = _legacy_schedule_templates()
+    for row in rows:
+        try:
+            topic = _recover_schedule_topic(json.loads(row['items']), profile, strategy_map, legacy)
+        except (KeyError, TypeError, ValueError):
+            topic = None
+        rotation = json.dumps({'topic': topic}, ensure_ascii=False) if topic else None
+        connection.execute('INSERT INTO platform_schedule_rules VALUES(?,?)', (row['id'], rotation))
+
+
+def rotation_for_day(connection, plan, day, profile):
+    """Preview and dispatch apply the same project history inside their own transaction."""
+    rotation = json.loads(plan['rotation'])
+    entries = schedule_question_entries(json.loads(plan['items']), rotation)
+    history = connection.execute("SELECT platform,keyword FROM tasks WHERE status<>'cancelled' OR sent_at IS NOT NULL")
+    used = (key for row in connection.execute('SELECT question_intents FROM platform_schedule_runs')
+            for key in json.loads(row['question_intents']))
+    items = generate_schedule_questions(rotation['topic'], entries, day, history, profile=profile, used_intents=used)
+    return len(entries), items
+
+
+def preview_next_rotation(sid, current=None):
+    today = (current or datetime.now(CST)).astimezone(CST).date()
+    with db() as c:
+        c.execute('BEGIN')
+        plan = c.execute("""
+            SELECT s.*, r.rotation FROM platform_schedules s
+            LEFT JOIN platform_schedule_rules r ON r.schedule_id=s.id WHERE s.id=?
+        """, (sid,)).fetchone()
+        if not plan:
+            raise KeyError('计划不存在')
+        if not plan['rotation']:
+            raise ValueError('固定计划可直接查看已保存的问题')
+        if plan['last_day']:
+            today = max(today, date.fromisoformat(plan['last_day']) + timedelta(days=1))
+        day = today.isoformat()
+        profile = json.loads(c.execute("SELECT value FROM meta WHERE key='profile'").fetchone()['value'])
+        planned, items = rotation_for_day(c, plan, day, profile)
+        return {'day': day, 'time': plan['time'], 'enabled': bool(plan['enabled']),
+                'topic': json.loads(plan['rotation'])['topic'], 'planned': planned,
+                'items': [{'platform': item['platform'], 'text': item['text']} for item in items]}
+
+
+def pending_connection_ids(c, sid, day, platform=None):
+    """Only never-started web tasks from one specific schedule run are eligible."""
+    rows = c.execute("""
+        SELECT t.id,t.platform FROM tasks t JOIN batches b ON b.id=t.batch_id
+        WHERE b.request_key=? AND t.deleted_at IS NULL AND t.channel='web'
+          AND t.status='waiting_setup' AND t.sent_at IS NULL AND coalesce(t.answer,'')=''
+          AND json_type(t.metrics,'$.execution_error') IS NULL
+          AND json_type(t.metrics,'$.conversation_url') IS NULL
+          AND json_type(t.metrics,'$.page_guard_code') IS NULL
+          AND json_type(t.metrics,'$.send_attempted') IS NULL
+          AND t.note LIKE '%专用窗口未连接。请连接并本人登录后继续此任务。'
+          AND (? IS NULL OR t.platform=?)
+    """, (f"platform-schedule:{sid}:{day}", platform, platform))
+    result = {}
+    for row in rows:
+        result.setdefault(row['platform'], []).append(row['id'])
+    return result
+
+
 def list_schedules():
     with db() as c:
-        rows = [_decode_schedule(row) for row in c.execute('SELECT * FROM platform_schedules ORDER BY created_at DESC,id')]
+        rows = [_decode_schedule(row) for row in c.execute("""
+            SELECT s.*,r.rotation FROM platform_schedules AS s
+            LEFT JOIN platform_schedule_rules AS r ON r.schedule_id=s.id
+            ORDER BY s.created_at DESC,s.id
+        """)]
+        for row in rows:
+            row['rotation'] = json.loads(row['rotation']) if row['rotation'] else None
+            row['latest_items'] = []
+            row['last_run_counts'] = None
+            if row['rotation'] and row['last_day']:
+                run = c.execute('SELECT planned,queued FROM platform_schedule_runs WHERE schedule_id=? AND day=?',
+                                (row['id'], row['last_day'])).fetchone()
+                if run:
+                    row['last_run_counts'] = dict(run)
+            if row['last_day']:
+                last_request = f"platform-schedule:{row['id']}:{row['last_day']}"
+                tasks = list(c.execute("""
+                    SELECT t.id,t.platform,t.keyword,t.status,t.sent_at FROM batches AS b
+                    JOIN tasks AS t ON t.batch_id=b.id
+                    WHERE b.request_key=? AND t.deleted_at IS NULL ORDER BY t.rowid
+                """, (last_request,)))
+                if row['rotation']:
+                    row['latest_items'] = [dict(platform=t['platform'], text=t['keyword']) for t in tasks]
+                if tasks:
+                    row['last_progress'] = {
+                        'total': len(tasks), 'sent': sum(bool(t['sent_at']) for t in tasks),
+                        'completed': sum(t['status'] == 'completed' for t in tasks),
+                        'queued': sum(t['status'] == 'queued' for t in tasks),
+                        'waiting': sum(t['status'] == 'waiting_setup' for t in tasks),
+                        'review': sum(t['status'] in ('needs_review','sent') for t in tasks),
+                        'review_id': next((t['id'] for t in tasks if t['status'] in ('needs_review','sent')), None),
+                        'connectable': {pid: len(ids) for pid, ids in pending_connection_ids(c, row['id'], row['last_day']).items()} if any(t['status']=='waiting_setup' for t in tasks) else {},
+                        'platforms_waiting': sorted({t['platform'] for t in tasks if t['status'] == 'waiting_setup'}),
+                    }
         migration = c.execute("SELECT value FROM meta WHERE key='platform_planning_v2_migration'").fetchone()
     notice = json.loads(migration['value']) if migration else {}
     return {'items': rows, 'legacy_paused': notice.get('legacy_paused', 0), 'migration_notice': notice,
-            'legacy_items': records('schedules'), 'routing': 'per_platform'}
+            'legacy_items': records('schedules'), 'routing': 'per_platform', 'rotation_supported': True}
 
 
-def save_schedule(time, items, mode='visibility', conversation_mode='fresh', enabled=False):
+def save_schedule(time, items, mode='visibility', conversation_mode='fresh', enabled=False, *, rotation=None):
     if not isinstance(time, str) or not TIME_PATTERN.fullmatch(time):
         raise ValueError('计划时间须为 00:00 至 23:59')
     from engine import prepare_targeted_items
-    prepared = prepare_targeted_items(items, mode, conversation_mode, scheduled=True)
+    profile = get_meta('profile')
+    prepared = prepare_targeted_items(items, mode, conversation_mode, scheduled=True, profile=profile)
     snapshot = [{key: item[key] for key in ITEM_FIELDS} for item in prepared]
+    if rotation is not None:
+        rotation = _schedule_rotation(rotation, snapshot, mode, conversation_mode, profile)
     sid, timestamp = ident(), now()
     with db() as c:
         c.execute('INSERT INTO platform_schedules VALUES(?,?,?,?,?,?,?,?,?)',
                   (sid, time, json.dumps(snapshot, ensure_ascii=False), mode, conversation_mode, int(enabled), '', timestamp, timestamp))
-    return {'id': sid, 'enabled': bool(enabled), 'routing': 'per_platform',
-            'message': '分平台计划已保存' + ('并启用；工作台运行时按北京时间每日执行一次' if enabled else '，当前未启用；请核对各平台问题后启用')}
+        c.execute('INSERT INTO platform_schedule_rules VALUES(?,?)',
+                  (sid, json.dumps(rotation, ensure_ascii=False) if rotation else None))
+    return {'id': sid, 'enabled': bool(enabled), 'rotation': rotation, 'routing': 'per_platform',
+            'message': '分平台计划已保存' + ('并启用；工作台运行时按北京时间每日执行一次' if enabled else '，当前未启用；请核对计划后启用')}
+
+
+def set_schedule_rotation(sid, topic_info):
+    with db() as c:
+        c.execute('BEGIN IMMEDIATE')
+        row = c.execute('SELECT * FROM platform_schedules WHERE id=?', (sid,)).fetchone()
+        if not row:
+            raise KeyError('计划不存在')
+        profile = json.loads(c.execute("SELECT value FROM meta WHERE key='profile'").fetchone()['value'])
+        rotation = _schedule_rotation(topic_info, json.loads(row['items']), row['mode'], row['conversation_mode'], profile)
+        c.execute('INSERT OR REPLACE INTO platform_schedule_rules VALUES(?,?)',
+                  (sid, json.dumps(rotation, ensure_ascii=False)))
+        c.execute('UPDATE platform_schedules SET updated_at=? WHERE id=?', (now(), sid))
+    return {'id': sid, 'rotation': rotation, 'message': '已改为每日生成新问题'}
 
 
 def enable_schedule(sid, enabled):
@@ -368,6 +827,7 @@ def enable_schedule(sid, enabled):
 def delete_schedule(sid):
     with db() as c:
         changed = c.execute('DELETE FROM platform_schedules WHERE id=?', (sid,)).rowcount
+        c.execute('DELETE FROM platform_schedule_rules WHERE schedule_id=?', (sid,))
     if not changed:
         raise KeyError('计划不存在')
     return {'message': '分平台计划已删除，历史任务与回答保留'}
@@ -378,17 +838,5 @@ def due_schedules(current=None):
     current = current.astimezone(CST) if current.tzinfo else current.replace(tzinfo=CST)
     with db() as c:
         return [_decode_schedule(row) for row in c.execute(
-            'SELECT * FROM platform_schedules WHERE enabled=1 AND time<=? AND last_day<>? ORDER BY time,created_at,id',
+            'SELECT * FROM platform_schedules WHERE enabled=1 AND time<=? AND last_day<? ORDER BY time,created_at,id',
             (current.strftime('%H:%M'), current.date().isoformat()))]
-
-
-def claim_schedule(sid, day):
-    try:
-        date.fromisoformat(day)
-    except (TypeError, ValueError) as exc:
-        raise ValueError('计划执行日期无效') from exc
-    with db() as c:
-        c.execute('BEGIN IMMEDIATE')
-        changed = c.execute('UPDATE platform_schedules SET last_day=?,updated_at=? WHERE id=? AND enabled=1 AND last_day<>?',
-                            (day, now(), sid, day)).rowcount
-    return bool(changed)

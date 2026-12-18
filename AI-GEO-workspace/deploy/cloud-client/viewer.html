@@ -1,0 +1,17 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>GEO Radar · 云端浏览器</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}body{background:#0d131e;color:#e3edfa;font:14px/1.6 "Microsoft YaHei UI",sans-serif;margin:0;display:flex;flex-direction:column;height:100dvh}
+header,footer{padding:10px 18px;display:flex;align-items:center;gap:14px;background:#172130;flex-wrap:wrap}header{border-bottom:1px solid #2d3a4c}
+strong{font-size:16px;letter-spacing:.3px}#state{font-size:13px;color:#ffcc7a;margin-right:auto}#state:before{content:"";display:inline-block;width:7px;height:7px;background:currentColor;border-radius:50%;margin-right:8px;vertical-align:2px}
+#state.ok{color:#77dec1}button,a{font:inherit;border:1px solid #415168;border-radius:6px;background:#213046;color:#dbeafd;padding:5px 13px;cursor:pointer;text-decoration:none}button:hover,a:hover{background:#304660}a{background:#93c5fd;color:#132333;border-color:transparent;font-weight:600}a:hover{background:#b9dbfe}
+button:disabled{opacity:.5;cursor:default}
+main{flex:1;position:relative;min-height:0;display:grid;place-items:center}
+#display{position:absolute;inset:0;overflow:hidden}#wait{z-index:1;color:#c8d8eb;text-align:center;padding:16px}
+footer{justify-content:center;border-top:1px solid #2b384d;font-size:13px;color:#bac9df}
+</style></head>
+<body><header><strong>GEO Radar · 云端浏览器</strong><span id="state" aria-live="polite">正在连接</span>
+<button id="retry" disabled>重新连接</button><button id="switch" title="切换云端桌面的前后窗口">切换窗口</button><button id="full">全屏显示</button><a href="http://127.0.0.1:18020/#platforms" rel="noopener noreferrer" target="_blank">打开平台管理 ↗</a></header>
+<main><div id="display"></div><div id="wait">正在连接服务器上的专用桌面…</div></main>
+<footer>在平台管理中打开专用网页。用「切换窗口」查看另一个平台。关闭查看器会断开画面，云端网页仍会保留。</footer>
+<script type="module" src="/view.js"></script></body></html>

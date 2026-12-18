@@ -46,13 +46,14 @@ PAGE_GUARD_SCAN = r'''({pid,config={}}={})=>{
   doubao:['www.doubao.com','doubao.com'],
   deepseek:['chat.deepseek.com'],
   kimi:['www.kimi.com','kimi.com','kimi.moonshot.cn'],
-  qwen:['www.qianwen.com','qianwen.com','chat.qwen.ai'],
+  qwen:['qianwen.com','chat.qwen.ai'],
   yuanbao:['yuanbao.tencent.com'],
   zhihu:['zhida.zhihu.com','www.zhihu.com','zhihu.com']
  };
  // A response shown on another site or a mismatched platform is not evidence
  // about this account. BrowserBridge must enforce its own allowed-page policy.
- if(!Object.hasOwn(hosts,pid)||!hosts[pid].includes(location.hostname.toLowerCase()))return result('ready');
+ const host=location.hostname.toLowerCase();
+ if(!Object.hasOwn(hosts,pid)||!(hosts[pid].includes(host)||pid==='qwen'&&host.endsWith('.qianwen.com')))return result('ready');
  const loginRoute=/^\/(?:login|signin|sign_in|sign-in|signup|sign_up|sign-up)(?:\/|$)/i.test(location.pathname);
  const transcriptSelector='[data-message-role],[data-message-author-role],[data-role=user],[data-role=assistant],'+
   '[data-testid="message-list"],[data-testid="message_text_content"],[data-testid=user-message],[data-testid=assistant-message],'+
@@ -64,12 +65,18 @@ PAGE_GUARD_SCAN = r'''({pid,config={}}={})=>{
  if(typeof config?.reply_selector==='string'&&config.reply_selector){
   try{answerRoots=[...document.querySelectorAll(config.reply_selector)].filter(e=>e!==document.body&&e!==document.documentElement);}catch{}
  }
- const inAnswer=e=>!!e.closest(contentSelector)||answerRoots.some(root=>root.contains(e));
+ const parentOf=e=>e.assignedSlot||e.parentElement||e.getRootNode().host||null;
+ const inAnswer=e=>{
+  for(let node=e;node;node=parentOf(node)){
+   if(node.matches(contentSelector)||answerRoots.includes(node))return true;
+  }
+  return false;
+ };
  const visible=e=>{
   if(!e)return false;
   const rect=e.getBoundingClientRect();
   if(!rect.width||!rect.height||rect.right<=0||rect.bottom<=0||rect.left>=innerWidth||rect.top>=innerHeight)return false;
-  for(let node=e;node;node=node.parentElement){
+  for(let node=e;node;node=parentOf(node)){
    const css=getComputedStyle(node);
    if(node.hidden||node.hasAttribute('inert')||node.getAttribute('aria-hidden')==='true'||css.display==='none'||css.visibility==='hidden'||css.visibility==='collapse'||Number(css.opacity)===0)return false;
   }
@@ -85,7 +92,8 @@ PAGE_GUARD_SCAN = r'''({pid,config={}}={})=>{
   const errorNodes=[document.body,...nodes('h1,h2,h3,p,span,div,pre,[role=alert],[role=status]')];
   if(errorNodes.some(e=>visible(e)&&/\b10001\b/.test(shortText(e))&&/请求参数异常/.test(shortText(e))))return result('zhihu_login_parameter_error');
  }
- const dialogs=nodes('dialog,[role=dialog],[aria-modal=true],.signFlowModal,.LoginModal,.login-modal,.login-dialog').filter(ui);
+ const dialogSelector='dialog,[role=dialog],[aria-modal=true],.signFlowModal,.LoginModal,.login-modal,.login-dialog';
+ const dialogs=nodes(dialogSelector).filter(ui);
  const headings=nodes('h1,h2,h3,[role=heading]').filter(ui);
  const securityCaption=/^(?:(?:请(?:先)?)(?:完成(?:下方)?|进行|通过)(?:安全|人机|身份)?验证|安全验证|人机验证|验证身份|安全检查|验证您是(?:真人|人类)|verify (?:that )?you are human|security verification|verification required|complete (?:the )?(?:security )?verification)(?:\s|[，。:：!！]|$)/i;
  const loginCaption=/^(?:登录|扫码登录|手机号登录|账号密码登录|登录或注册|注册或登录|登录后继续|登录以继续|欢迎登录|log in|sign in)(?:\s|[，。:：!！]|$)/i;
@@ -96,7 +104,12 @@ PAGE_GUARD_SCAN = r'''({pid,config={}}={})=>{
   // Inspect only frame attributes; never enter a challenge or read its form.
   try{
    const url=new URL(frame.getAttribute('src')||'',location.href);
-   return /(?:^|\.)(?:recaptcha\.net|google\.com)$/.test(url.hostname)&&/^\/recaptcha\/(?:api2|enterprise)\/(?:anchor|bframe)/.test(url.pathname)||
+   // Alibaba's verification interstitial can occupy an iframe. Inspect only
+   // its public origin and path. The form and its URL parameters stay private.
+   const qwenFrame=pid==='qwen'&&url.protocol==='https:'&&
+    /(?:^|\.)(?:qianwen\.com|aliyun\.com|aliyuncs\.com|alibaba\.com|taobao\.com)$/.test(url.hostname)&&
+    /^\/_____tmd_____\/(?:punish|verify)(?:[/.]|$)/i.test(url.pathname);
+   return qwenFrame||/(?:^|\.)(?:recaptcha\.net|google\.com)$/.test(url.hostname)&&/^\/recaptcha\/(?:api2|enterprise)\/(?:anchor|bframe)/.test(url.pathname)||
     url.hostname==='challenges.cloudflare.com'||
     /(?:^|\.)(?:captcha\.qq\.com|captcha\.gtimg\.com)$/.test(url.hostname)||
     url.origin===location.origin&&/\/(?:captcha|challenge|security-verification)(?:\/|$)/i.test(url.pathname);
@@ -106,6 +119,55 @@ PAGE_GUARD_SCAN = r'''({pid,config={}}={})=>{
  const challengeHeading=headings.some(e=>securityCaption.test(shortText(e)));
  const challengeDialog=dialogs.some(e=>!e.querySelector(transcriptSelector)&&securityCaption.test(shortText(e)));
  if(challengeFrames||challengeWidgets||challengeHeading||challengeDialog||otp)return result('security_verification');
+ // Qwen's slider can be shown in a portal outside the transcript or inside
+ // an open shadow root. Match rendered UI markers without reading controls.
+ if(pid==='qwen'){
+  const caption=/^(?:亲[,!：:]?)?请拖动(?:下方)?滑块完成验证[。.!]?$/;
+  const note=/^通过验证以确保正常访问[。.!]?$/;
+  const instruction=/^请按住滑块,?拖动到最右边[。.!]?$/;
+  const compact=s=>s.normalize('NFKC').replace(/[\s\u200B-\u200D\u2060\uFEFF]/g,'');
+  const markers=new Map();
+  const scopes=[document];
+  for(const scope of scopes){
+   for(const element of scope.querySelectorAll('*')){
+    if(element.shadowRoot&&!inAnswer(element))scopes.push(element.shadowRoot);
+    if(!element.matches('div,p,span,h1,h2,h3,[role=heading]'))continue;
+    const raw=compact(element.textContent);
+    if(!raw.includes('滑块')&&!raw.includes('确保正常访问'))continue;
+    if(!ui(element))continue;
+    const line=compact(shortText(element));
+    const flag=caption.test(line)?1:note.test(line)?2:instruction.test(line)?4:0;
+    if(!flag)continue;
+    for(let node=element;node&&node!==document.body&&node!==document.documentElement;node=parentOf(node)){
+     markers.set(node,(markers.get(node)||0)|flag);
+    }
+   }
+  }
+  const centeredCard=element=>{
+   const rect=element.getBoundingClientRect();
+   return rect.width>=140&&rect.height>=60&&rect.width<=Math.min(innerWidth*.92,720)&&
+     rect.height<=Math.min(innerHeight*.9,650)&&Math.abs((rect.left+rect.right)/2-innerWidth/2)<=innerWidth*.2&&
+     Math.abs((rect.top+rect.bottom)/2-innerHeight/2)<=innerHeight*.2;
+  };
+  const hasBackdrop=()=>{
+   for(let node=document.elementFromPoint(6,6);node&&node!==document.body;node=parentOf(node)){
+    const css=getComputedStyle(node);const rect=node.getBoundingClientRect();
+    if(['fixed','absolute'].includes(css.position)&&rect.width>=innerWidth*.85&&rect.height>=innerHeight*.85&&
+     (css.backgroundColor!=='rgba(0, 0, 0, 0)'||css.backdropFilter&&css.backdropFilter!=='none'))return true;
+   }
+   return false;
+  };
+  for(const [element,flags] of markers){
+   if(!(flags&1)||!(flags&6))continue;
+   const position=getComputedStyle(element).position;
+   const isolated=!element.querySelector(transcriptSelector);
+   if(isolated&&(element.matches(dialogSelector)||position==='fixed'))return result('security_verification');
+   // The slider instruction is loaded after the modal. Its caption and access
+   // notice are already visible while the control still shows a spinner.
+   if(isolated&&centeredCard(element)&&hasBackdrop())return result('security_verification');
+   if(flags===7&&isolated&&centeredCard(element)&&position==='absolute')return result('security_verification');
+  }
+ }
  // Only structured platform notices qualify. Do not search the page body,
  // chat transcript, composer text, document title, or arbitrary paragraphs.
  const notices=nodes('[role=alert],[role=status],[aria-live=assertive],[data-testid=toast],[class*=toast],[class*=Toast],.ant-message-notice-content,.ant-notification-notice-message,.semi-toast-content,.ds-toast__content').filter(ui);

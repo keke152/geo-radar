@@ -1,0 +1,24 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+cd /run/geo-radar-display
+export XDG_CONFIG_HOME=$PWD/config
+export XDG_CACHE_HOME=$PWD/cache
+export XDG_DATA_HOME=$PWD/share
+mkdir -p "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME"
+touch "$XAUTHORITY"
+printf 'add %s . %s\n' "$DISPLAY" "$(openssl rand -hex 16)" | xauth -q
+python3.11 -I -B -S -c 'import secrets;print(secrets.token_urlsafe(6))' > viewer
+vncpasswd -f < viewer > passwd
+/usr/bin/Xvnc "$DISPLAY" -geometry 1440x900 -depth 24 -desktop "GEO Radar" -nolisten tcp -auth "$XAUTHORITY" -localhost -rfbport -1 -rfbunixpath "$PWD/rfb" -SecurityTypes VncAuth -PasswordFile "$PWD/passwd" -AcceptCutText=0 -SendCutText=0 -AcceptSetDesktopSize=0 -noreset &
+xpid=$!
+for attempt in {1..60}; do
+  kill -0 "$xpid" || exit 1
+  if xset q >/dev/null 2>&1; then break; fi
+  sleep .2
+done
+xset s off
+/usr/bin/openbox --sm-disable &
+wm=$!
+wait -n "$xpid" "$wm" || true
+exit 1

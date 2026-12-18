@@ -14,7 +14,47 @@ from playwright.sync_api import sync_playwright
 
 def main():
     sentinel = 'PRIVATE_OFFLINE_ACCOUNT_AND_DRAFT_SENTINEL'
+    slider = '<p>亲，请拖动下方滑块完成验证</p><p>通过验证以确保正常访问</p>'
+    split_slider = (
+        '<p><span>亲，</span><span> 请拖动下方滑</span>\n<span>块完成验证</span></p>'
+        '<p><span>通过验证</span> <span>以确保正常访问</span></p>'
+        '<div><span>请按住滑块</span>，<span> 拖动到最右边</span></div>'
+    )
+    absolute_slider = (
+        '<div style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);'
+        'width:420px;height:320px"><button>×</button>'
+        f'{split_slider}</div>'
+    )
+    backdrop = ('<div aria-hidden="true" style="position:fixed;inset:0;'
+                'background:rgba(0,0,0,.5);z-index:1"></div>')
+    centered_slider = (
+        '<div style="position:relative;z-index:2;display:grid;place-items:center;'
+        'height:100vh;pointer-events:none"><div style="width:420px;height:320px;'
+        f'pointer-events:auto">{split_slider}</div></div>'
+    )
+    shadow_slider = (
+        '<qwen-modal><template shadowrootmode="open"><div role="dialog">'
+        f'{split_slider}</div></template></qwen-modal>'
+    )
     cases = [
+        ('qwen_spinner_with_pending_slider', 'qwen','https://www.qianwen.com/',backdrop+centered_slider.replace(split_slider,slider), 'security_verification'),
+        ('qwen_provider_verification_frame', 'qwen','https://www.qianwen.com/', '<iframe src="https://www.qianwen.com/_____tmd_____/punish"></iframe>', 'security_verification'),
+        ('qwen_unrelated_frame_path', 'qwen','https://www.qianwen.com/', '<iframe src="https://unrelated.invalid/_____tmd_____/punish"></iframe>', 'ready'),
+        ('qwen_slider_dialog', 'qwen', 'https://www.qianwen.com/', f'<div role="dialog"><div>{slider}</div></div>', 'security_verification'),
+        ('qwen_slider_fixed_overlay', 'qwen', 'https://www.qianwen.com/', f'<div style="position:fixed;inset:0"><div>{slider}</div></div>', 'security_verification'),
+        ('qwen_slider_in_chat_is_ignored', 'qwen', 'https://www.qianwen.com/', f'<div data-message-role="assistant" style="position:fixed;inset:0">{slider}</div>', 'ready'),
+        ('qwen_hidden_slider_note_is_ignored', 'qwen', 'https://www.qianwen.com/', '<div style="position:fixed;inset:0"><p>亲，请拖动下方滑块完成验证</p><p hidden>通过验证以确保正常访问</p></div>', 'ready'),
+        ('qwen_inline_guide_is_ignored', 'qwen', 'https://www.qianwen.com/', slider, 'ready'),
+        ('qwen_centered_absolute_slider', 'qwen', 'https://www.qianwen.com/chat/offline', backdrop + absolute_slider, 'security_verification'),
+        ('qwen_centered_slider_with_sibling_backdrop', 'qwen', 'https://chat.qianwen.com/', backdrop + centered_slider, 'security_verification'),
+        ('qwen_centered_widget_without_backdrop_is_ignored', 'qwen', 'https://www.qianwen.com/', centered_slider, 'ready'),
+        ('qwen_open_shadow_dialog', 'qwen', 'https://www.qianwen.com/', shadow_slider, 'security_verification'),
+        ('qwen_hidden_shadow_dialog_is_ignored', 'qwen', 'https://www.qianwen.com/', f'<div aria-hidden="true">{shadow_slider}</div>', 'ready'),
+        ('qwen_shadow_inside_transcript_is_ignored', 'qwen', 'https://www.qianwen.com/', f'<div data-message-role="assistant">{shadow_slider}</div>', 'ready'),
+        ('qwen_shadow_inside_custom_reply_is_ignored', 'qwen', 'https://www.qianwen.com/', f'<div id="reply">{shadow_slider}</div>', 'ready', {'reply_selector': '#reply'}),
+        ('qwen_helper_dialog_without_confirmation_is_ignored', 'qwen', 'https://www.qianwen.com/', '<div role="dialog"><p>亲，请拖动下方滑块完成验证</p></div>', 'ready'),
+        ('qwen_dark_background_without_slider_is_ignored', 'qwen', 'https://www.qianwen.com/', backdrop + '<div role="dialog">版面设置</div>', 'ready'),
+        ('lookalike_qwen_hostname_is_ignored', 'qwen', 'https://www.qianwen.com.fixture.invalid/', shadow_slider, 'ready'),
         ('normal_chat', 'doubao', 'https://www.doubao.com/chat/', '<h1>有什么我能帮你的吗？</h1><textarea>验证码和操作频繁只是草稿内容</textarea>', 'ready'),
         ('answer_heading_is_not_security_ui', 'deepseek', 'https://chat.deepseek.com/', '<div data-message-role="assistant"><h1>安全验证</h1><p>示例介绍，不是平台验证。</p></div><textarea></textarea>', 'ready'),
         ('markdown_alert_is_not_rate_limit', 'deepseek', 'https://chat.deepseek.com/', '<div class="ds-markdown"><h2>验证码</h2><div role="alert">请求过于频繁，请稍后再试</div></div>', 'ready'),

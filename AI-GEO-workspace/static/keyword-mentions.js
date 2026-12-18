@@ -4,6 +4,15 @@
 
   const node = id => document.getElementById(id);
   const days = node('keyword-mentions-days');
+  const date = node('keyword-mentions-date');
+  const dateField = node('keyword-mentions-date-field');
+  const title = node('keyword-mentions-title');
+  const viewPrompts = node('keyword-day-view-prompts');
+  const copyButton = node('keyword-day-copy');
+  const abstract = node('keyword-day-abstract');
+  const preview = node('keyword-day-preview');
+  const copyStatus = node('keyword-day-copy-status');
+  const copyText = node('keyword-day-copy-text');
   const platform = node('keyword-mentions-platform');
   const status = node('keyword-mentions-status');
   const table = node('keyword-mentions-table');
@@ -15,12 +24,56 @@
   const saveButton = node('keyword-mentions-save');
   const saveStatus = node('keyword-mentions-save-status');
   const percentage = new Intl.NumberFormat('zh-CN', {style: 'percent', maximumFractionDigits: 1});
+  const beijingDate = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+  });
+  const isDaily = () => days.value === 'day';
+  const projectStale = () => Boolean(window.WorkspaceProjects?.state.stale || window.WorkspaceProjects?.state.switching);
 
   let requestId = 0;
   let opened = false;
   let saving = false;
   let termsLoaded = false;
   let savedTerms = '';
+  let currentSummary = '';
+
+  function resetCopy() {
+    currentSummary = '';
+    copyButton.disabled = true;
+    abstract.hidden = true;
+    copyStatus.textContent = '';
+    copyText.hidden = true;
+    copyText.value = '';
+  }
+
+  function showDailySummary(report) {
+    const scope = platform.selectedOptions[0].textContent;
+    const subject = `每日关键词提及（${report.date}，${scope}）`;
+    const points = [];
+    const {items, samples} = report;
+    if (!samples) {
+      points.push('当日暂无已核对回答。');
+    } else {
+      points.push(`已核对回答 ${samples} 条，${items.length ? items.length + ' 个关键词有提及' : '监测词暂无提及'}。`);
+      if (items.length) {
+        const mentions = items.slice(0, 5).map(item =>
+          `「${item.term}」${item.mentions} 条，占 ${percentage.format(item.mentions / samples)}`);
+        const extra = items.length - mentions.length;
+        points.push(`按提及占比排序，${mentions.join('、')}${extra ? '，另有 ' + extra + ' 个词有提及' : ''}。`);
+        if (platform.value === 'all') {
+          const leading = items[0];
+          const platforms = [...leading.platforms].sort((a, b) => b.mentions - a.mentions).slice(0, 3);
+          const counts = platforms.map(item => `${item.name} ${item.mentions} 条`);
+          const prefix = leading.platforms.length > platforms.length ? '提及数前三的平台为' : '的提及分布为';
+          points.push(`「${leading.term}」${prefix}${counts.join('、')}。`);
+        }
+      }
+    }
+    currentSummary = [subject, ...points.map((point, index) => `（${index + 1}）${point}`)].join('\n');
+    preview.textContent = currentSummary;
+    abstract.hidden = false;
+    copyButton.disabled = false;
+  }
 
   function updatePlatforms() {
     const selected = platform.value;
@@ -73,7 +126,15 @@
     if (!opened) updatePlatforms();
     opened = true;
     const ticket = ++requestId;
-    const params = new URLSearchParams({days: days.value, platform: platform.value});
+    const daily = isDaily();
+    dateField.hidden = !daily;
+    viewPrompts.hidden = copyButton.hidden = !daily;
+    viewPrompts.disabled = !daily || !date.value || projectStale();
+    title.textContent = daily ? '每日关键词提及占比' : '关键词提及汇总';
+    resetCopy();
+    const params = new URLSearchParams({platform: platform.value});
+    if (daily) params.set('date', date.value);
+    else params.set('days', days.value);
     status.textContent = '正在读取提及汇总…';
     status.classList.remove('is-error');
     table.hidden = true;
@@ -81,10 +142,19 @@
     exportLink.removeAttribute('href');
     exportLink.setAttribute('aria-disabled', 'true');
     try {
+      if (daily && !date.value) {
+        status.textContent = '请选择日期。';
+        return;
+      }
       const report = await api('/api/keyword-mentions?' + params);
-      if (ticket !== requestId) return;
+      if (ticket !== requestId || projectStale()) return;
+      if (daily && report.date !== params.get('date')) {
+        status.textContent = '本地服务暂未返回所选日期的统计。请重连后刷新。';
+        return;
+      }
       renderRows(report);
       renderTerms(report.terms);
+      if (daily) showDailySummary(report);
       const exportPath = '/api/export/keyword-mentions.csv?' + params;
       exportLink.href = window.WorkspaceProjects?.url(exportPath) ?? exportPath;
       exportLink.removeAttribute('aria-disabled');
@@ -97,7 +167,33 @@
     }
   }
 
+  date.value = beijingDate.format(new Date());
+  date.addEventListener('change', refresh);
   days.addEventListener('change', refresh);
+  copyButton.addEventListener('click', async () => {
+    if (!currentSummary || projectStale()) return;
+    const ticket = requestId;
+    const value = currentSummary;
+    copyText.hidden = true;
+    try {
+      await navigator.clipboard.writeText(value);
+      if (ticket === requestId) copyStatus.textContent = '已复制，可粘贴到工作日报。';
+    } catch {
+      if (ticket !== requestId || projectStale()) return;
+      copyText.value = value;
+      copyText.hidden = false;
+      copyText.focus();
+      copyText.select();
+      copyStatus.textContent = '摘要已选中，可按 Ctrl+C 复制。';
+    }
+  });
+  window.addEventListener('workspace-project-changed', () => {
+    requestId++;
+    resetCopy();
+    viewPrompts.disabled = true;
+    exportLink.removeAttribute('href');
+    exportLink.setAttribute('aria-disabled', 'true');
+  });
   platform.addEventListener('change', refresh);
   node('keyword-mentions-refresh').addEventListener('click', refresh);
   form.addEventListener('submit', async event => {

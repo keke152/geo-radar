@@ -41,8 +41,7 @@ body:not(.landing-view) > main > header,
   border-color: var(--workspace-stroke);
 }
 
-body > aside .logo-mark,
-.brand-monogram {
+body > aside .logo-mark{
   color: var(--space-accent);
   background: var(--workspace-selection);
   border-color: #466079;
@@ -201,6 +200,28 @@ body :is(button, a, input, select, textarea, summary):focus-visible {
   outline-color: var(--space-accent);
 }
 
+body > aside .nav-product-label {
+  margin: 12px 11px 2px;
+  padding-top: 10px;
+  border-top: 1px solid var(--workspace-stroke, #30435b);
+  color: var(--space-muted, #afc1d7);
+  font-size: 11px;
+}
+
+@media (max-width: 700px) {
+  body > aside .nav-product-label {
+    margin: 5px 10px;
+    padding: 0;
+    font-size: 0;
+    line-height: 0;
+  }
+}
+
+.content-studio-view #pause-button,
+.content-studio-view .client-statusbar {
+  display: none;
+}
+
 body:not(.landing-view) :is(.record-filters, .record-time-filters, .keyword-mentions-controls, .insight-controls) label {
   color: #c9d5e5;
   font-size: 12px;
@@ -263,6 +284,13 @@ body:not(.landing-view) table tbody small {
   overflow-wrap: anywhere;
 }
 
+.workbench-task-table td .task-status-note {
+  max-width: none;
+  -webkit-line-clamp: 3;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .workbench-task-table time {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -312,7 +340,6 @@ body:not(.landing-view) table tbody small {
   .workbench-task-table .row-actions { justify-content: flex-end; }
   .workbench-task-table td .pill { white-space: normal; }
 }
-
 
 .records-feedback,
 .insights-feedback,
@@ -457,7 +484,7 @@ body:not(.landing-view) :is(.platform-card, .document-card, .snapshot-plan) :is(
   line-height: 1.5;
 }
 
-body:not(.landing-view) :is(.task-note, .task-measurement small, .notice span) {
+body:not(.landing-view) :is(.task-measurement small, .notice span) {
   color: var(--space-muted);
   line-height: 1.55;
 }

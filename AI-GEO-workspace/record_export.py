@@ -3,7 +3,6 @@
 The reusable template is authored with Artifact Tool. User text is inline text,
 never a formula; long originals are segmented instead of discarded.
 """
-from copy import deepcopy
 from datetime import datetime,timezone
 from io import BytesIO
 from urllib.parse import urlparse

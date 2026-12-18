@@ -1,5 +1,6 @@
 """Dedicated, visible Edge profiles. Human login and selector calibration are required."""
-import asyncio,os,time
+import asyncio,os,re,time
+import geo_limits
 from urllib.parse import urlsplit
 from config import PLATFORMS
 from projects import project_home
@@ -7,9 +8,20 @@ from controls import CONTROL_SCAN,DOUBAO_EMPTY_HOME_SCAN
 from responses import RESPONSE_SCAN,patterns
 from capture_viewport import REPLY_VIEWPORT
 from page_guard import PAGE_GUARD_SCAN,PAGE_GUARD_RESULTS
+from storage import get_meta,hold_web_verification
 
 class NeedsSetup(Exception):pass
 
+
+def page_block(result):
+ failure=NeedsSetup(result['message'])
+ failure.page_guard_code=result.get('code')
+ return failure
+
+def preparation_block(code,message):
+ failure=NeedsSetup(message)
+ failure.page_guard_code=code
+ return failure
 
 def preparation_failure(step,error):
  """Preparation is before the send boundary, so its failure is safe to resume."""
@@ -27,26 +39,6 @@ def browser_launch_failure(error):
  if any(marker in text for marker in ('executable doesn\'t exist','executable does not exist','distribution \'msedge\' is not found')):
   return 'edge_missing','未找到Microsoft Edge程序，请安装Edge后重新打开。'
  return 'launch_failed','未能连接到工作台管理的专用Edge会话。若平台窗口已经开着，请关闭旧的该平台专用窗口后重试；这不代表没有安装Edge。'
-
-# Read the assistant immediately following the exact submitted prompt, never
-# the final answer in a conversation which the user may have continued.
-PROMPT_REPLY=r'''prompt=>{
- const normalize=s=>(s||'').replace(/\s+/g,'').trim();
- const list=document.querySelector('[data-testid="message-list"]');
- if(!list)return {matched:false,answer:'',links:[]};
- const messages=[...list.querySelectorAll('[data-message-role="user"],[data-message-role="assistant"]')];
- for(let i=0;i<messages.length;i++){
-  const user=messages[i];
-  if(user.getAttribute('data-message-role')!=='user')continue;
-  const body=user.querySelector('[data-testid="message_text_content"]');
-  if(!body||normalize(body.innerText)!==normalize(prompt))continue;
-  const next=messages[i+1];
-  if(!next||next.getAttribute('data-message-role')!=='assistant')return {matched:true,answer:'',links:[]};
-  const answer=next.querySelector('[data-testid="message_text_content"]');
-  return {matched:true,answer:answer?.innerText||'',links:[...next.querySelectorAll('a[href]')].map(a=>a.href).filter(u=>/^https?:\/\//.test(u)),later_turns:messages.length>i+2};
- }
- return {matched:false,answer:'',links:[]};
-}'''
 
 PICKER=r'''(kind)=>{
  if(window.__junhePickerCleanup)window.__junhePickerCleanup();
@@ -100,17 +92,30 @@ PICKER=r'''(kind)=>{
  window.__junhePickerCleanup=cleanup;document.addEventListener('click',click,true);document.addEventListener('mouseover',over,true);document.addEventListener('keydown',key,true);
 }'''
 
+def doubao_chat_route(url):
+ parts=urlsplit(url)
+ if parts.scheme!='https' or parts.netloc not in ('doubao.com','www.doubao.com') or parts.query or parts.fragment:
+  return ''
+ if parts.path.rstrip('/')=='/chat':return 'home'
+ return 'conversation' if re.fullmatch(r'/chat/\d+/?',parts.path) else ''
+
+
 class BrowserBridge:
  def __init__(self):
   self.playwright=None;self.contexts={};self.pages={};self.lock=asyncio.Lock();self.platform_locks={}
-  self.connection_locks={};self.startup_lock=asyncio.Lock();self.navigation_errors={};self.connection_errors={}
+  self.connection_locks={};self.window_lock=asyncio.Lock();self.startup_lock=asyncio.Lock();self.navigation_errors={};self.connection_errors={}
   self.window_recovery={};self.page_guards={};self.navigation_retries={}
  def login_page(self,pid,url):
   target=urlsplit(url)
   return pid=='zhihu' and target.scheme=='https' and target.hostname in ('www.zhihu.com','zhihu.com') and target.path.rstrip('/') in ('/signin','/login')
- async def page_guard(self,pid,page,config=None):
+ async def page_guard(self,pid,page,config=None,*,strict=False):
   result=await page.evaluate(PAGE_GUARD_SCAN,{'pid':pid,'config':config or {}})
-  if not isinstance(result,dict) or result.get('code') not in PAGE_GUARD_RESULTS:result=dict(PAGE_GUARD_RESULTS['ready'])
+  if not isinstance(result,dict) or result.get('code') not in PAGE_GUARD_RESULTS:
+   if strict:raise NeedsSetup('未能确认平台页面状态，请保持专用窗口打开后重新检查。')
+   result=PAGE_GUARD_RESULTS['ready']
+  result=dict(PAGE_GUARD_RESULTS[result['code']])
+  if result['code']=='security_verification' and self.page_guards.get(pid,{}).get('code')!='security_verification':
+   hold_web_verification(pid)
   self.page_guards[pid]=result
   return result
  def profile_saved(self,pid):
@@ -171,11 +176,20 @@ class BrowserBridge:
     except Exception:pass
  async def connect(self,pid):
   async with self.connection_locks.setdefault(pid,asyncio.Lock()):
+   if geo_limits.enabled():
+    # Count, launch and register under one lock, including two fast clicks.
+    async with self.window_lock:
+     issue=geo_limits.window_issue(self,pid)
+     if issue:raise NeedsSetup(issue)
+     return await self._connect(pid)
    return await self._connect(pid)
  async def _connect(self,pid):
-  from playwright.async_api import async_playwright
+  if os.getenv('GEO_SERVER_MODE') in ('api','preview'):
+   raise NeedsSetup('服务器未启用图形桌面网页执行，请在服务器桌面启动 --web 模式。')
   async with self.startup_lock:
-   if self.playwright is None:self.playwright=await async_playwright().start()
+   if self.playwright is None:
+    from playwright.async_api import async_playwright
+    self.playwright=await async_playwright().start()
   context=self.contexts.get(pid)
   if context and not context.pages:
    try:await context.close()
@@ -215,11 +229,17 @@ class BrowserBridge:
   if not config['ready'] or not self.profile_saved(pid):raise NeedsSetup('请先在平台连接中本人登录并保存标定配置')
   try:
    await self.connect(pid)
-   for attempt in range(5):
+   attempts=24 if pid=='doubao' else 5
+   needs_new=config.get('conversation_mode','fresh')=='fresh' and config['new_chat_selector']
+   for attempt in range(attempts):
     result=await self.inspect(pid,config)
-    if result.get('needs_user_action'):raise NeedsSetup(result['message'])
-    if result.get('composer_editable'):break
-    if attempt<4:await asyncio.sleep(.5)
+    if result.get('needs_user_action'):raise page_block(result)
+    if result.get('composer_editable'):
+     if result.get('composer_empty') is False:
+      raise preparation_block('composer_draft','已恢复窗口，输入框中有未发送草稿，请先在专用窗口处理。')
+     # The sidebar can mount later than the composer when restoring a session.
+     if not needs_new or result.get('new_chat_found') or (pid=='doubao' and doubao_chat_route(result.get('url',''))):break
+    if attempt+1<attempts:await asyncio.sleep(.5)
   except NeedsSetup:raise
   except Exception as exc:raise preparation_failure('恢复浏览器与检查输入框',exc) from exc
   if not result.get('composer_editable'):raise NeedsSetup('已恢复专用窗口和本机资料，但输入框尚不可用。请本人确认登录是否过期，或重新识别输入框；问题未发送。')
@@ -229,7 +249,8 @@ class BrowserBridge:
   send_state=result.get('controls',{}).get('send_button',{}).get('state')
   awaiting_text=result.get('composer_empty') and send_state=='missing_when_empty'
   if config['send_button'] and not result.get('send_found') and not awaiting_text:raise NeedsSetup('已恢复窗口，发送控件需要重新检查；请到连接向导自动识别控件。问题未发送。')
-  if config['new_chat_selector'] and not result.get('new_chat_found'):raise NeedsSetup('已恢复窗口，新对话入口需要重新识别；问题未发送。')
+  route=doubao_chat_route(result.get('url','')) if pid=='doubao' else ''
+  if needs_new and not result.get('new_chat_found') and not route:raise preparation_block('new_chat_blocked','已恢复窗口，请检查新对话入口是否有遮挡或需要重新识别。')
   return result
  def valid_page(self,pid,page):
   host=(urlsplit(page.url).hostname or '').lower()
@@ -244,14 +265,16 @@ class BrowserBridge:
     if await item.is_visible():return item
   except Exception:pass
   return None
- async def inspect(self,pid,config,include_candidates=False):
+ async def inspect(self,pid,config,include_candidates=False,*,strict_guard=False):
   page=self.current_page(pid)
   if page is None or page.is_closed():return {**self.connection_state(pid),'composer_found':False,'composer_editable':False,'composer_in_view':False,'send_found':False,'new_chat_found':False,'reply_found':False}
-  guard=await self.page_guard(pid,page,config)
+  guard=await self.page_guard(pid,page,config,strict=strict_guard) if strict_guard else await self.page_guard(pid,page,config)
   if guard['needs_user_action']:
    return {**self.connection_state(pid),**guard,'composer_found':False,'composer_editable':False,'composer_in_view':False,'send_found':False,'new_chat_found':False,'reply_found':False,'suggestions':{},'controls':{key:{'state':'blocked','found':False,'enabled':False,'message':guard['message']} for key in ('composer','send_button','new_chat_selector','reply_selector')}}
   self.valid_page(pid,page)
   result=await page.evaluate(CONTROL_SCAN,{'config':config,'include_candidates':include_candidates})
+  if pid=='doubao' and doubao_chat_route(page.url)=='home' and result.get('composer_editable') and result.get('composer_empty'):
+   result['fresh_chat_ready']=bool(await page.evaluate(DOUBAO_EMPTY_HOME_SCAN))
   if result['composer_found']:self.navigation_errors.pop(pid,None);self.navigation_retries.pop(pid,None)
   return {**self.connection_state(pid),**guard,**result}
  async def cancel_pick(self,pid):
@@ -286,7 +309,6 @@ class BrowserBridge:
    self.valid_page(pid,page)
    if conversation_url:
     target=urlsplit(conversation_url);allowed=urlsplit(PLATFORMS[pid]['url'])
-    import re
     if target.scheme!='https' or target.hostname!=allowed.hostname or not re.fullmatch(r'/chat/\d+',target.path) or target.query or target.fragment:raise NeedsSetup('会话链接必须是当前豆包站点的具体对话地址')
     if page.url!=conversation_url:await page.goto(conversation_url,wait_until='domcontentloaded',timeout=25000)
    await page.wait_for_selector('[data-testid="message-list"]',state='attached',timeout=20000)
@@ -328,27 +350,55 @@ class BrowserBridge:
     except Exception:pass
  async def open_conversation(self,pid,config,url):
   page=self.current_page(pid)
-  if page is None:await self.restore_session(pid,config);page=self.current_page(pid)
+  if page is None:
+   if not self.profile_saved(pid):raise NeedsSetup('请先连接该平台的专用窗口，再采集原会话。')
+   page=await self.connect(pid)
   await self._ensure_interactable_window(pid,page)
+  guard=await self.page_guard(pid,page,config)
+  if guard['needs_user_action']:raise page_block(guard)
   if not url or page.url==url:return page
   target=urlsplit(url);root=(urlsplit(PLATFORMS[pid]['url']).hostname or '').removeprefix('www.')
   host=(target.hostname or '').removeprefix('www.')
   if target.scheme!='https' or target.username or target.password or (host!=root and not host.endswith('.'+root)):raise NeedsSetup('原会话地址不属于当前平台，未切换页面')
   state=await self.inspect(pid,config)
+  if state.get('needs_user_action'):raise page_block(state)
   if not state.get('composer_empty',True):raise NeedsSetup('当前平台有未发送内容，未切换会话，请先保存或清空草稿')
-  await page.goto(url,wait_until='domcontentloaded',timeout=25000)
+  try:await page.goto(url,wait_until='domcontentloaded',timeout=25000)
+  except Exception as exc:
+   # A single provider navigation can replace its own document during load.
+   # Observe that navigation, never repeat it or operate any send control.
+   if page.is_closed() or 'net::ERR_ABORTED' not in str(exc):
+    raise NeedsSetup('原会话页面加载失败，请检查专用窗口中的网络或登录状态。') from exc
   return page
  async def capture_verified(self,pid,config,prompt,url):
   async with self.platform_locks.setdefault(pid,asyncio.Lock()):
    page=await self.open_conversation(pid,config,url)
    last='';changed=time.monotonic();result={};began=time.monotonic()
+   expected_path=urlsplit(url).path.rstrip('/') if pid=='qwen' and url else ''
    while time.monotonic()-began<30:
-    result=await self.response_snapshot(pid,config,prompt)
+    try:
+     self.valid_page(pid,page)
+     guard=await self.page_guard(pid,page,config)
+     if guard['needs_user_action']:raise page_block(guard)
+     result=await self.response_snapshot(pid,config,prompt)
+    except NeedsSetup:raise
+    except Exception as exc:
+     if page.is_closed() or 'execution context was destroyed' not in str(exc).lower():raise
+     last='';result={}
+     await asyncio.sleep(.5)
+     continue
+    if result.get('conversation_missing'):raise NeedsSetup(result['capture_issue']+'。原问题未重发。')
+    if expected_path.startswith('/chat/') and urlsplit(page.url).path.rstrip('/')!=expected_path:
+     if time.monotonic()-began>4:raise NeedsSetup('千问已跳转到其他页面，未能打开保存的原对话。请在平台历史记录中核对原问题。')
+     result={};last=''
+     await asyncio.sleep(.5)
+     continue
     answer=result.get('answer','')
     if answer:
      if answer!=last:changed=time.monotonic();last=answer
      result['stable']=time.monotonic()-changed>=2.4
      if result.get('done') and not result.get('busy') and result['stable']:break
+    else:last=''
     await asyncio.sleep(.8)
    if not result.get('answer','').strip():raise NeedsSetup((result.get('capture_issue') or '没有可靠匹配到原问题与回答')+'；未覆盖原记录，也没有重新提问')
    from storage import ident
@@ -356,6 +406,89 @@ class BrowserBridge:
    try:await page.screenshot(path=str(folder/name),timeout=5000)
    except Exception:name=''
    return {**result,'conversation_url':page.url,'screenshot':name}
+ async def prepare_doubao_chat(self,page,config,initial):
+  """Open the normal Doubao chat start page and verify an empty conversation before typing."""
+  route=doubao_chat_route(page.url)
+  if not route:return None
+  if initial.get('needs_user_action'):raise page_block(initial)
+  if not initial.get('composer_editable') or initial.get('composer_empty') is not True:
+   raise NeedsSetup('当前豆包输入框尚未就绪或有未发送的草稿，请先检查专用窗口。')
+  if route=='conversation':
+   if initial.get('generation_active'):raise NeedsSetup('豆包还在生成原会话的回答，请等回答结束后再打开新对话。')
+   await page.goto(PLATFORMS['doubao']['url'],wait_until='domcontentloaded',timeout=15000)
+  state=initial
+  for attempt in range(24):
+   if route=='conversation' or attempt:state=await self.inspect('doubao',config)
+   if state.get('needs_user_action'):raise page_block(state)
+   if state.get('composer_empty') is False:raise preparation_block('composer_draft','豆包输入框有未发送草稿，请先在专用窗口处理。')
+   if (doubao_chat_route(page.url)=='home' and state.get('composer_editable')
+       and state.get('fresh_chat_ready')):
+    return True
+   if attempt<23:await asyncio.sleep(.25)
+  raise NeedsSetup('豆包未显示可确认的空白新对话。请检查专用窗口中的对话状态；本次尚未发送问题。')
+
+ async def check_doubao_chat(self,config):
+  async with self.platform_locks.setdefault('doubao',asyncio.Lock()):
+   page=self.current_page('doubao')
+   if page is None or page.is_closed():raise NeedsSetup('请先在第一步打开豆包专用窗口。')
+   await self._ensure_interactable_window('doubao',page)
+   initial=await self.inspect('doubao',config)
+   if initial.get('needs_user_action'):raise page_block(initial)
+   if not await self.prepare_doubao_chat(page,config,initial):
+    raise NeedsSetup('请在豆包专用窗口打开首页或普通对话，再检查新对话。')
+   return {'message':'已确认豆包空白新对话和可编辑输入框，本次没有输入或发送问题。'}
+
+ async def _doubao_ready_to_send(self,page,config,composer,prompt):
+  """Tiptap updates the editor and enables the send control asynchronously."""
+  original_url=page.url
+  for _ in range(25):
+   await asyncio.sleep(.2)
+   state=await self.inspect('doubao',config)
+   if state.get('needs_user_action'):raise page_block(state)
+   if page.url!=original_url:raise NeedsSetup('豆包填写后页面已切换，请核对原会话。')
+   if state.get('composer_empty') is not False or state.get('generation_active'):continue
+   button=None
+   if config['send_button']:
+    if not state.get('send_enabled'):continue
+    selector=state['controls']['send_button'].get('selector') or config['send_button']
+    button=await self.first_visible(page,selector)
+    if button is None or not await button.is_enabled():continue
+   # Compare in the page. Do not log editor content or send a changed draft.
+   if await composer.evaluate(r"""(el,{expected,shortcut})=>{
+    const norm=s=>s.replace(/[\u200B\uFEFF]/g,'').replace(/\s+/g,' ').trim();
+    // The same async button state also gates Enter on the new editor.
+    const send=shortcut && document.querySelector('button[data-testid="chat_input_send_button"]');
+    if(send && (send.disabled || send.getAttribute('aria-disabled')==='true'))return false;
+    return !el.querySelector('img,video,audio,[data-attachment],[data-mention]') &&
+           !!norm(expected) && norm(el.value ?? el.innerText)===norm(expected);
+   }""",{'expected':prompt,'shortcut':button is None},timeout=1500):
+    return button
+  if state.get('composer_empty') is False:
+   error=preparation_block('composer_draft','豆包输入内容与原问题不符或发送按钮尚未就绪，已保留草稿。')
+   error.draft_filled=True
+   raise error
+  raise NeedsSetup('豆包输入框未能保留完整问题，请检查当前页面。')
+
+ async def _confirm_doubao_send(self,page,config,prompt,baseline):
+  """A resolved keypress/click is not an acknowledgement. Never resend here."""
+  for _ in range(30):
+   await asyncio.sleep(.4)
+   state=await self.inspect('doubao',config)
+   if state.get('needs_user_action'):
+    error=page_block(state)
+    error.conversation_url=page.url
+    raise error
+   # The home view may first create a provisional /chat/local_... message.
+   if doubao_chat_route(page.url)!='conversation':continue
+   sample=await self.response_snapshot('doubao',config,prompt,baseline)
+   if sample.get('user_index',-1)>=baseline.get('user_count',0):return
+  if state.get('composer_empty') is False:
+   error=preparation_block('composer_draft','豆包输入框仍有草稿，发送未确认。请核对原窗口。')
+  else:
+   error=NeedsSetup('豆包对话中未确认本次完整提问，请核对原会话。')
+  error.conversation_url=page.url
+  raise error
+
  async def send(self,pid,config,prompt,mode,on_sent,on_attempt=None):
   async with self.platform_locks.setdefault(pid,asyncio.Lock()):
    page=self.current_page(pid)
@@ -365,30 +498,34 @@ class BrowserBridge:
    try:
     await self._ensure_interactable_window(pid,page)
     initial=await self.inspect(pid,config)
-    if initial.get('needs_user_action'):raise NeedsSetup(initial['message'])
+    if initial.get('needs_user_action'):raise page_block(initial)
     self.valid_page(pid,page)
-    if not initial.get('composer_empty',True):raise NeedsSetup('当前平台输入框有未发送草稿，未覆盖文字或发送。请先在平台保存、发送或清空该草稿，再继续原任务。')
+    if initial.get('composer_empty') is False:raise preparation_block('composer_draft','当前平台输入框有未发送草稿，请先在专用窗口处理。')
     fresh=config.get('conversation_mode','fresh')=='fresh'
     previous_url=page.url;previous_messages=None
-    # Doubao's empty welcome page already IS a fresh conversation. The inner
-    # new-chat role button can be inert there; do not click it redundantly.
-    home=urlsplit(page.url);empty_home=False
-    if fresh and pid=='doubao' and home.scheme=='https' and home.hostname in ('www.doubao.com','doubao.com') and home.path in ('/chat/','/chat') and not home.query and not home.fragment and initial.get('composer_empty') and initial.get('composer_editable'):
-     empty_home=bool(await page.evaluate(DOUBAO_EMPTY_HOME_SCAN))
+    empty_home=False
+    if fresh and pid=='doubao' and doubao_chat_route(page.url):
+     step='打开豆包空白新对话'
+     empty_home=await self.prepare_doubao_chat(page,config,initial)
     if fresh and config['new_chat_selector'] and not empty_home:
-     step='打开新对话'
+     step='读取前一轮对话'
      previous_messages=await self.response_snapshot(pid,config,prompt)
      # Prefer the actionable outer control found by the scanner. Its selector
      # is used for this execution only; saved calibration is not rewritten.
      control=initial.get('controls',{}).get('new_chat_selector',{})
-     selector=control.get('selector') if control.get('found') else config['new_chat_selector']
-     new=await self.first_visible(page,selector)
-     if not new:raise NeedsSetup('未找到新对话按钮，请重新识别该入口；本次尚未发送问题')
+     step='打开新对话'
+     if not control.get('found') or control.get('enabled') is False:
+      raise preparation_block('new_chat_blocked',control.get('message') or '新对话入口不可用，请检查平台窗口并重新识别控件。')
+     new=await self.first_visible(page,control['selector'])
+     if not new:raise preparation_block('new_chat_blocked','新对话按钮已消失，请检查平台窗口并重新识别入口。')
      await new.click(timeout=8000,no_wait_after=True)
     elif fresh and mode=='visibility' and not empty_home:raise NeedsSetup('独立检查需要新对话入口；连续会话可在创建时另行选择')
     step='等待新对话输入框'
     composer=None
     for attempt in range(16):
+     if pid=='qwen':
+      guard=await self.page_guard(pid,page,config)
+      if guard['needs_user_action']:raise page_block(guard)
      composer=await self.first_visible(page,config['composer'])
      if composer and await composer.is_editable():
       # A newly clicked SPA route can briefly retain the old editable composer.
@@ -403,8 +540,10 @@ class BrowserBridge:
     if not composer:raise NeedsSetup('新对话或可编辑输入框尚未就绪，可能需要登录、完成验证码或重新识别；本次尚未发送问题')
     step='读取原会话与填写问题'
     ready=await self.inspect(pid,config)
-    if ready.get('needs_user_action'):raise NeedsSetup(ready['message'])
-    if not ready.get('composer_empty',True):raise NeedsSetup('准备期间输入框出现了未发送草稿，未覆盖文字或发送。请先处理平台中的草稿，再继续原任务。')
+    if ready.get('needs_user_action'):raise page_block(ready)
+    if empty_home and (doubao_chat_route(page.url)!='home' or not ready.get('fresh_chat_ready')):
+     raise NeedsSetup('豆包页面已离开空白新对话，请重新检查；本次尚未发送问题。')
+    if ready.get('composer_empty') is False:raise preparation_block('composer_draft','准备期间输入框出现了未发送草稿，请先在专用窗口处理。')
     baseline=await self.response_snapshot(pid,config,prompt)
     await composer.fill(prompt,timeout=10000)
     old_text='';old_count=0
@@ -416,25 +555,55 @@ class BrowserBridge:
      except Exception:pass
     step='检查发送控件'
     button=None
-    if config['send_button']:
+    if pid=='doubao' and (config['send_button'] or config['send_key'] in ('Enter','Control+Enter')):
+     button=await self._doubao_ready_to_send(page,config,composer,prompt)
+    elif config['send_button']:
      checked=await self.inspect(pid,config)
+     if checked.get('needs_user_action'):raise page_block(checked)
      if not checked['send_found']:raise NeedsSetup(checked['controls']['send_button']['message'])
      button=await self.first_visible(page,checked['controls']['send_button'].get('selector') or config['send_button'])
      if button is None or not await button.is_enabled():raise NeedsSetup('发送按钮不可用，请检查登录/额度或重新识别；本次尚未发送问题')
     elif config['send_key'] not in ('Enter','Control+Enter'):raise NeedsSetup('尚未标定发送按钮或指定发送快捷键')
+    elif pid=='qwen':
+     checked=await self.page_guard(pid,page,config)
+     if checked['needs_user_action']:raise page_block(checked)
    except NeedsSetup:raise
-   except Exception as exc:raise preparation_failure(step,exc) from exc
+   except Exception as exc:
+    if step=='打开新对话' and type(exc).__name__=='TimeoutError':
+     try:guard=await self.page_guard(pid,page,config)
+     except Exception:guard={}
+     if guard.get('needs_user_action'):raise page_block(guard) from exc
+     raise preparation_block('new_chat_blocked','打开新对话操作超时，请检查专用窗口中的弹窗、遮挡或已失效的入口。') from exc
+    raise preparation_failure(step,exc) from exc
    # The engine can distinguish a preparation failure from an action whose
    # effect may already have reached the platform. No action below is retried.
    if on_attempt:on_attempt()
-   if button is not None:await button.click(timeout=10000,no_wait_after=True)
-   else:await composer.press(config['send_key'],timeout=10000,no_wait_after=True)
+   try:
+    if button is not None:await button.click(timeout=10000,no_wait_after=True)
+    else:await composer.press(config['send_key'],timeout=10000,no_wait_after=True)
+   except Exception:
+    if not page.is_closed():
+     try:guard=await self.page_guard(pid,page,config)
+     except Exception:pass
+     else:
+      if guard['needs_user_action']:
+       error=page_block(guard)
+       error.conversation_url=page.url
+       raise error
+    raise
+   if pid=='doubao':await self._confirm_doubao_send(page,config,prompt,baseline)
    on_sent()
    answer='';last='';changed=time.monotonic();sample={};began=time.monotonic()
    while time.monotonic()-began<90:
     await asyncio.sleep(.8)
     try:
+     guard=await self.page_guard(pid,page,config)
+     if guard['needs_user_action']:
+      return {**sample,'answer':answer if sample.get('matched') else '', 'done':False,
+              'screenshot':'','conversation_url':page.url,'capture_issue':guard['message'],
+              'page_guard_code':guard['code'],'note':'请在原会话处理后重新采集回答。'}
      sample=await self.response_snapshot(pid,config,prompt,baseline)
+     if sample.get('conversation_missing'):break
      current=sample.get('answer','')
      if not current and config['reply_selector'] and not patterns(pid).get('require_content'):
       reply=page.locator(config['reply_selector']);count=await reply.count()
@@ -447,13 +616,17 @@ class BrowserBridge:
       sample['stable']=time.monotonic()-changed>=2.4
       if sample.get('matched') and sample.get('done') and not sample.get('busy') and sample['stable']:break
       if not sample.get('matched') and time.monotonic()-changed>=8 and time.monotonic()-began>=12:break
-    except Exception:pass
+     else:last=''
+    except Exception:
+     last=''
+     sample={'matched':False,'done':False,'stable':False,'capture_issue':'采集期间无法读取原会话，请检查专用窗口后重新采集。'}
+     if page.is_closed():break
    folder=project_home()/'screenshots';folder.mkdir(exist_ok=True)
    from storage import ident
    screenshot=ident()+'.png'
    try:await page.screenshot(path=str(folder/screenshot),full_page=False,timeout=5000)
    except Exception:screenshot=''
-   return {**sample,'answer':answer,'screenshot':screenshot,'conversation_url':page.url,'note':'已保留回答与截图；未能确认完整性或问题对应时才需要人工检查。'}
+   return {**sample,'answer':answer,'screenshot':screenshot,'conversation_url':page.url,'note':'可在任务详情重新采集原对话的回答。'}
  async def check_project_switch(self):
   """Read the draft flags before closing the departing project's windows."""
   for pid,context in self.contexts.items():
@@ -470,13 +643,53 @@ class BrowserBridge:
     if state.get('composer_empty') is False:
      raise NeedsSetup(f'{name}输入框有未发送草稿，请先处理草稿，再切换项目。')
 
- async def close(self,pid=None):
+ async def release_completed(self,pid,context):
+  """Reclaim one queue-owned context only if its sole tab is idle and has no draft."""
+  def check_page():
+   pages=[p for p in context.pages if not p.is_closed()]
+   if self.contexts.get(pid) is not context or len(pages)!=1 or self.pages.get(pid) is not pages[0]:
+    raise NeedsSetup('窗口已更换或存在其他标签页')
+   page=pages[0]
+   self.valid_page(pid,page)
+   if self.login_page(pid,page.url):raise NeedsSetup('等待登录')
+   return page
+  page=check_page()
+  cfg=get_meta('platform:'+pid)
+  location=page.url
+  guard=await self.page_guard(pid,page,cfg,strict=True)
+  if guard.get('code')!='ready':raise NeedsSetup('页面需要核对')
+  state=await page.evaluate(CONTROL_SCAN,{'config':cfg})
+  if state.get('generation_active') is not False or state.get('composer_empty') is not True or not state.get('composer_editable'):
+   raise NeedsSetup('页面仍在生成或输入框状态不明')
+  draft=await page.evaluate(CONTROL_SCAN,{'config':cfg,'draft_only':True})
+  if draft.get('composer_has_draft') is not False or check_page() is not page or location!=page.url:
+   raise NeedsSetup('仍有草稿或页面已经变化')
+  await self.close(pid,strict=True)
+
+ async def check_platform_drafts(self):
+  """Check every tab in the managed contexts before closing any of them."""
+  for pid,context in self.contexts.items():
+   config=get_meta('platform:'+pid);name=PLATFORMS[pid]['name']
+   for page in context.pages:
+    if page.is_closed() or page.url in ('','about:blank','edge://newtab/'):continue
+    try:
+     if not self.login_page(pid,page.url):self.valid_page(pid,page)
+     state=await page.evaluate(CONTROL_SCAN,{'config':config,'draft_only':True})
+    except Exception as exc:
+     if page.is_closed():continue
+     raise NeedsSetup(f'请先检查{name}专用窗口中的页面，再关闭全部平台网页。') from exc
+    if state.get('composer_has_draft') is not False:
+     raise NeedsSetup(f'{name}有未发送内容，请处理后再关闭全部平台网页。')
+
+ async def close(self,pid=None,*,strict=False):
   targets=[pid] if pid else list(self.contexts)
   for key in targets:
-   context=self.contexts.pop(key,None);self.pages.pop(key,None)
+   context=self.contexts.get(key)
+   if context and strict:await context.close()
+   self.contexts.pop(key,None);self.pages.pop(key,None)
    self.navigation_errors.pop(key,None)
    self.window_recovery.pop(key,None);self.page_guards.pop(key,None);self.navigation_retries.pop(key,None)
-   if context:
+   if context and not strict:
     try:await context.close()
     except Exception:pass
   if not pid and self.playwright:await self.playwright.stop();self.playwright=None

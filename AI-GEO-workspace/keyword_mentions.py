@@ -4,6 +4,7 @@ import json
 import re
 import unicodedata
 from collections import Counter
+from datetime import date
 
 from config import PLATFORMS
 from domain import brand_names
@@ -57,13 +58,31 @@ def _default_terms(profile):
     return list(_distinct_terms(terms).values())
 
 
-def keyword_mentions_report(days=30, platform='all'):
-    if days not in TIME_RANGES:
-        raise ValueError('请选择最近 7 天、30 天、90 天或全部时间。')
+def _selected_platforms(platform):
     if platform != 'all' and platform not in PLATFORMS:
         raise ValueError('请选择有效的平台。')
-    platform_ids = list(PLATFORMS) if platform == 'all' else [platform]
-    window = date_window(days) if days else None
+    return list(PLATFORMS) if platform == 'all' else [platform]
+
+
+def _report_day(value):
+    try:
+        day = date.fromisoformat(value)
+        if day.isoformat() != value:
+            raise ValueError
+        return day
+    except (ValueError, TypeError) as exc:
+        raise ValueError('日期请使用 YYYY-MM-DD 格式。') from exc
+
+
+def keyword_mentions_report(days=30, platform='all', *, report_date=None):
+    platform_ids = _selected_platforms(platform)
+    day = _report_day(report_date) if report_date is not None else None
+    if day is not None:
+        window = (day, day)
+    else:
+        if days not in TIME_RANGES:
+            raise ValueError('请选择最近 7 天、30 天、90 天或全部时间。')
+        window = date_window(days) if days else None
 
     with db() as conn:
         conn.execute('BEGIN')
@@ -120,5 +139,39 @@ def keyword_mentions_report(days=30, platform='all'):
             ],
         })
     items.sort(key=lambda row: (-row['mentions'], row['term'].casefold()))
-    return {'items': items, 'samples': samples, 'terms': {'defaults': defaults, 'custom': custom}}
+    report = {'items': items, 'samples': samples, 'terms': {'defaults': defaults, 'custom': custom}}
+    if day is not None:
+        report['date'] = day.isoformat()
+    return report
+
+
+def keyword_day_prompts(report_date, platform='all', page=1, page_size=8):
+    day = _report_day(report_date)
+    platform_ids = _selected_platforms(platform)
+    placeholders = ','.join('?' for _ in platform_ids)
+    matches = []
+    with db() as conn:
+        rows = conn.execute(
+            f'''SELECT rowid AS sequence, id, keyword, platform, status, sent_at, created_at
+                FROM tasks
+                WHERE deleted_at IS NULL AND platform IN ({placeholders})''',
+            platform_ids,
+        )
+        for row in rows:
+            stamp = event_time(dict(row))
+            if stamp is not None and stamp.date() == day:
+                matches.append((stamp, row))
+    matches.sort(key=lambda item: (item[0], item[1]['sequence']), reverse=True)
+    total = len(matches)
+    pages = max(1, (total + page_size - 1) // page_size)
+    current = min(page, pages)
+    start = (current - 1) * page_size
+    items = [
+        {'id': row['id'], 'keyword': row['keyword'], 'platform': row['platform'],
+         'platform_name': PLATFORMS[row['platform']]['name'], 'at': stamp.isoformat(),
+         'status': row['status'], 'sent': bool(row['sent_at'])}
+        for stamp, row in matches[start:start + page_size]
+    ]
+    return {'items': items, 'total': total, 'page': current, 'pages': pages,
+            'date': day.isoformat(), 'platform': platform}
 

@@ -17,6 +17,7 @@ from storage import db, ident, now
 
 REPORT_URL = '/api/keyword-mentions'
 TERMS_URL = REPORT_URL + '/terms'
+PROMPTS_URL = REPORT_URL + '/prompts'
 EXPORT_URL = '/api/export/keyword-mentions.csv'
 PROFILE = {
     'company_name': '星河样例公司',
@@ -51,6 +52,8 @@ class KeywordMentionTests(unittest.TestCase):
                 f"INSERT INTO tasks({','.join(row)}) VALUES({','.join('?' for _ in row)})",
                 tuple(row.values()),
             )
+
+        return row['id']
 
     def report(self, **params):
         result = self.client.get(REPORT_URL, headers=self.headers, params=params)
@@ -108,6 +111,78 @@ class KeywordMentionTests(unittest.TestCase):
         for params in ({'days': 8}, {'platform': 'retired'}):
             self.assertEqual(self.client.get(REPORT_URL, headers=self.headers, params=params).status_code, 422)
             self.assertEqual(self.client.get(EXPORT_URL, headers=self.headers, params=params).status_code, 422)
+
+    def test_daily_report_and_csv_use_the_same_beijing_day_and_reviewed_samples(self):
+        day = '2026-11-04'
+        previous = '2026-11-03T15:59:59+00:00'
+        first = '2026-11-03T16:00:00Z'
+        last = '2026-11-04T23:59:59+08:00'
+        following = '2026-11-04T16:00:00+00:00'
+        self.task('明川', sent_at=previous, created_at=previous)
+        self.task('明川被提及明川', sent_at=first, created_at=previous)
+        self.task('未提及的样本', sent_at=last)
+        self.task('明川', sent_at=None, created_at=first, platform='deepseek')
+        self.task('明川', sent_at=following, created_at=first)
+        self.task('明川', sent_at=first, status='needs_review', reviewed=0)
+        params = {'date': day, 'days': 0, 'platform': 'doubao'}
+
+        result = self.report(**params)
+        self.assertEqual(result['date'], day)
+        self.assertEqual(result['samples'], 2)
+        self.assertEqual([(item['term'], item['mentions']) for item in result['items']], [('明·川', 1)])
+        self.assertEqual(self.report(date=day)['samples'], 3)
+        export = self.client.get(EXPORT_URL, params={**params, 'project': self.pid})
+        self.assertEqual(export.status_code, 200, export.text)
+        rows = list(csv.reader(io.StringIO(export.content.decode('utf-8-sig'))))
+        self.assertEqual(rows[1], ['明·川', '1', '2', '50.0%', day, '1'])
+
+    def test_daily_prompt_list_includes_unsent_tasks_and_pages_without_exposing_full_text(self):
+        day = '2026-11-04'
+        previous = '2026-11-03T15:59:59+00:00'
+        boundary = '2026-11-03T16:00:00+00:00'
+        following = '2026-11-04T16:00:00+00:00'
+        sent = self.task('明川', keyword='已发送问题', sent_at=boundary, created_at=previous)
+        queued = self.task('', keyword='待发送问题', platform='deepseek', status='queued',
+                           reviewed=0, sent_at=None, created_at='2026-11-04T10:00:00+08:00')
+        self.task('明川', sent_at=previous, created_at=previous)
+        self.task('明川', sent_at=following, created_at=boundary)
+        self.task('明川', sent_at=boundary, deleted_at=boundary)
+
+        response = self.client.get(PROMPTS_URL, headers=self.headers, params={'date': day, 'page_size': 1})
+        self.assertEqual(response.status_code, 200, response.text)
+        first = response.json()
+        self.assertEqual((first['total'], first['page'], first['pages']), (2, 1, 2))
+        self.assertEqual(first['items'], [{
+            'id': queued, 'keyword': '待发送问题', 'platform': 'deepseek', 'platform_name': 'DeepSeek',
+            'at': '2026-11-04T10:00:00+08:00', 'status': 'queued', 'sent': False,
+        }])
+        second = self.client.get(PROMPTS_URL, headers=self.headers,
+                                 params={'date': day, 'page_size': 1, 'page': 99}).json()
+        self.assertEqual(second['page'], 2)
+        self.assertEqual(second['items'][0]['id'], sent)
+        self.assertTrue(second['items'][0]['sent'])
+        self.assertEqual(second['items'][0]['at'], '2026-11-04T00:00:00+08:00')
+        filtered = self.client.get(PROMPTS_URL, headers=self.headers,
+                                   params={'date': day, 'platform': 'doubao'}).json()
+        self.assertEqual(filtered['total'], 1)
+        self.assertEqual(filtered['items'][0]['id'], sent)
+
+        other = new_project('没有提示词的项目', PROFILE)['id']
+        with patch.object(app, 'active_project_id', other):
+            result = self.client.get(PROMPTS_URL, headers={'X-Workspace-Project': other}, params={'date': day})
+            self.assertEqual(result.json()['items'], [])
+            stale = self.client.get(PROMPTS_URL, headers=self.headers, params={'date': day})
+            self.assertEqual(stale.status_code, 409)
+
+    def test_daily_endpoints_validate_exact_dates_and_platforms(self):
+        for endpoint in (REPORT_URL, EXPORT_URL, PROMPTS_URL):
+            for params in ({'date': '20261104'}, {'date': '2026-02-30'},
+                           {'date': '2026-11-04', 'platform': 'retired'}):
+                with self.subTest(endpoint=endpoint, params=params):
+                    result = self.client.get(endpoint, headers=self.headers, params=params)
+                    self.assertEqual(result.status_code, 422, result.text)
+        response = self.client.get(PROMPTS_URL, headers=self.headers)
+        self.assertEqual(response.status_code, 422, response.text)
 
     def test_csv_has_the_same_scope_and_counts_with_formula_like_terms_safe(self):
         self.assertEqual(self.save(['=1+1']).status_code, 200)

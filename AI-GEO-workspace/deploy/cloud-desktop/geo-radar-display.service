@@ -1,0 +1,28 @@
+[Unit]
+Description=GEO Radar private browser display
+After=local-fs.target
+Before=geo-radar.service
+
+[Service]
+Type=simple
+User=georadar
+Group=georadar
+UMask=0077
+RuntimeDirectory=geo-radar-display
+RuntimeDirectoryMode=0700
+Environment=HOME=/var/lib/geo-radar
+Environment=DISPLAY=:72
+Environment=XAUTHORITY=/run/geo-radar-display/Xauthority
+Environment=XDG_RUNTIME_DIR=/run/geo-radar-display
+ExecStart=/usr/bin/bash /usr/local/libexec/geo-radar-display
+ExecStartPost=/usr/bin/bash -c 'for attempt in {1..80}; do test -S /run/geo-radar-display/rfb && /usr/bin/xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | /usr/bin/grep -q "window id" && exit 0; sleep 0.25; done; exit 1'
+Restart=on-failure
+RestartSec=6
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/run/geo-radar-display
+PrivateTmp=yes
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

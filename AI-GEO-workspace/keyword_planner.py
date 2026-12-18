@@ -1,6 +1,5 @@
 """Grounded local question planning; no invented search-volume or external sends."""
 import hashlib
-import json
 import re
 from datetime import datetime, timezone, timedelta
 from storage import db, get_meta, ident, now
