@@ -99,12 +99,54 @@ class BrowserPreparationTests(unittest.IsolatedAsyncioTestCase):
    with self.assertRaisesRegex(NeedsSetup,'恢复浏览器与检查输入框操作超时') as caught:await bridge.restore_session('kimi',cfg)
   self.assertFalse(caught.exception.send_attempted)
 
+ async def test_browser_error_checking_button_preserves_post_fill_review(self):
+  bridge,cfg,new,editor,button=self.make_bridge()
+  button.is_enabled.side_effect=TimeoutError('fixture')
+  attempts=[]
+  with self.assertRaises(NeedsSetup) as caught:
+   await bridge.send('deepseek',cfg,'fixture','visibility',lambda:None,lambda:attempts.append(1))
+  self.assertTrue(caught.exception.draft_filled)
+  self.assertEqual(caught.exception.page_guard_code,'composer_draft')
+  editor.fill.assert_awaited_once();button.click.assert_not_awaited()
+  self.assertEqual(attempts,[])
+
  async def test_existing_draft_is_not_overwritten_or_sent(self):
   bridge,cfg,new,editor,button=self.make_bridge();bridge.inspect.return_value={'composer_empty':False}
   sent=[];attempt=[]
   with self.assertRaisesRegex(NeedsSetup,'未发送草稿'):await bridge.send('deepseek',cfg,'fixture','visibility',lambda:sent.append(1),lambda:attempt.append(1))
   self.assertEqual(sent,[]);self.assertEqual(attempt,[])
   new.click.assert_not_awaited();editor.fill.assert_not_awaited();button.click.assert_not_awaited()
+
+ async def test_draft_appearing_during_baseline_read_is_preserved(self):
+  bridge,cfg,new,editor,button=self.make_bridge()
+  cfg['conversation_mode']='continue'
+  def read(*args):
+   bridge.inspect.return_value['composer_empty']=False
+   return {}
+  bridge.response_snapshot.side_effect=read
+  with self.assertRaises(NeedsSetup) as blocked:
+   await bridge.send('deepseek',cfg,'fixture','visibility',lambda:self.fail('sent'))
+  self.assertEqual(blocked.exception.page_guard_code,'composer_draft')
+  editor.fill.assert_not_awaited();button.click.assert_not_awaited()
+
+ async def test_final_check_requires_empty_idle_editor(self):
+  for final in ({}, {'composer_empty':True,'generation_active':True}):
+   with self.subTest(final=final):
+    bridge,cfg,new,editor,button=self.make_bridge()
+    bridge.inspect.side_effect=[bridge.inspect.return_value,final]
+    with self.assertRaises(NeedsSetup):
+     await bridge.send('deepseek',cfg,'fixture','visibility',lambda:self.fail('sent'))
+    editor.fill.assert_not_awaited();button.click.assert_not_awaited()
+
+ async def test_missing_button_after_fill_holds_current_draft(self):
+  bridge,cfg,new,editor,button=self.make_bridge(pid='yuanbao')
+  state=bridge.inspect.return_value
+  bridge.inspect.side_effect=[state,state,{**state,'send_found':False,'composer_empty':False}]
+  with self.assertRaises(NeedsSetup) as blocked:
+   await bridge.send('yuanbao',cfg,'fixture','visibility',lambda:self.fail('sent'))
+  self.assertEqual(blocked.exception.page_guard_code,'composer_draft')
+  self.assertTrue(blocked.exception.draft_filled)
+  editor.fill.assert_awaited_once();button.click.assert_not_awaited()
 
  async def test_continue_mode_also_preserves_existing_draft(self):
   bridge,cfg,new,editor,button=self.make_bridge();cfg['conversation_mode']='continue';bridge.inspect.return_value={'composer_empty':False}
@@ -290,6 +332,7 @@ class BrowserPreparationTests(unittest.IsolatedAsyncioTestCase):
   with self.assertRaisesRegex(NeedsSetup,'安全验证') as blocked:
    await bridge.send('qwen',cfg,'fixture','visibility',lambda:self.fail('Sent during verification'))
   self.assertEqual(blocked.exception.page_guard_code,'security_verification')
+  self.assertTrue(blocked.exception.draft_filled)
   self.assertIn('qwen',get_web_verification_holds())
   editor.fill.assert_awaited_once();editor.press.assert_not_awaited();button.click.assert_not_awaited()
 

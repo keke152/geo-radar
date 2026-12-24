@@ -268,6 +268,40 @@ class WorkspaceTests(unittest.TestCase):
   result=response.json();self.assertTrue(result['readiness']['visibility_ready'])
   self.assertEqual(result['config']['send_key'],'Enter')
   self.assertEqual(get_meta('platform:doubao')['composer'],'#text')
+ def test_legacy_saved_keyboard_config_is_consistent_without_rewriting_user_settings(self):
+  cfg={**default_platform('kimi'),'send_key':'Enter','send_button':'#obsolete','ready':True}
+  set_meta('platform:kimi',cfg)
+  self.assertEqual(get_meta('platform:kimi')['send_button'],'')
+  platform=next(row for row in self.client.get('/api/bootstrap').json()['platforms'] if row['id']=='kimi')
+  self.assertEqual((platform['send_key'],platform['send_button']),('Enter',''))
+  with patch.object(app.runner.browser,'inspect',new=AsyncMock(return_value={'open':True})) as inspect:
+   self.assertEqual(self.client.post('/api/platforms/kimi/inspect',headers=HEADERS).status_code,200)
+   self.assertEqual(inspect.await_args.args[1]['send_button'],'')
+  with db() as c:
+   self.assertEqual(json.loads(c.execute("SELECT value FROM meta WHERE key='platform:kimi'").fetchone()[0]),cfg)
+  set_meta('platform:kimi',{**cfg,'send_key':''})
+  self.assertEqual(get_meta('platform:kimi')['send_button'],'#obsolete')
+
+ def test_wizard_ignores_stale_button_when_shortcut_selected(self):
+  for shortcut in ('Enter','Control+Enter'):
+   cfg={**default_platform('doubao'),'composer':'#text','send_key':shortcut,'send_button':'#old','new_chat_selector':'#new','ready':True}
+   state={'open':True,'composer_found':True,'composer_editable':True,'composer_empty':True,'send_found':False,
+          'new_chat_found':True,'controls':{'send_button':{'state':'missing_when_empty','message':'空输入时未找到'}}}
+   with patch.object(app.runner.browser,'inspect',new=AsyncMock(return_value=state)) as inspect,patch.object(app.runner.browser,'send',new=AsyncMock()) as send:
+    result=self.client.put('/api/platforms/doubao',json=cfg,headers=HEADERS)
+    self.assertEqual(result.status_code,200,result.text)
+    self.assertEqual(result.json()['config']['send_key'],shortcut)
+    self.assertEqual(get_meta('platform:doubao')['send_button'],'')
+    for action in ('inspect','diagnose'):
+     check=self.client.post('/api/platforms/doubao/'+action,json={'config':cfg},headers=HEADERS)
+     self.assertEqual(check.status_code,200,check.text)
+    for call in inspect.await_args_list:
+     self.assertEqual(call.args[1]['send_button'],'')
+    send.assert_not_awaited()
+   with patch.object(app.runner.browser,'inspect',new=AsyncMock(return_value=state)):
+    rejected=self.client.put('/api/platforms/doubao',json={**cfg,'send_key':''},headers=HEADERS)
+    self.assertEqual(rejected.status_code,409)
+    self.assertEqual(get_meta('platform:doubao')['send_key'],shortcut)
  def test_ready_save_with_stale_new_chat_does_not_overwrite_config(self):
   cfg={**default_platform('doubao'),'send_key':'Enter','new_chat_selector':'#stale','ready':True}
   state={'open':True,'composer_found':True,'composer_editable':True,'send_found':False,'new_chat_found':False}

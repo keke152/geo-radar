@@ -69,13 +69,19 @@ class OverviewTimeChecks(unittest.TestCase):
             data.queue.verification_holds={};
             task.metrics.execution_error={retry_safe:true};
             task.note='发送按钮不可用，请检查登录/额度或重新识别；本次尚未发送问题';
-            return [...labels,taskWaitDescription(task)];
+            labels.push(taskWaitDescription(task));
+            task.platform='yuanbao';
+            task.note='验证页面';
+            task.metrics={page_guard_code:'security_verification', execution_error:{draft_filled:true,retry_safe:false}};
+            return [...labels,taskStatusLabel(task),taskWaitDescription(task)];
           } finally { data.queue = saved; }
         }""")
         self.assertIn('排队中', labels[0])
         self.assertIn('依次执行', labels[1])
         self.assertEqual(labels[2], '待处理草稿')
         self.assertIn('请勿重试', labels[3])
+        self.assertEqual(labels[4], '待核对草稿')
+        self.assertIn('若已手动发送，请勿重试', labels[5])
 
     def tearDown(self):
         self.assertEqual(self.errors, [])

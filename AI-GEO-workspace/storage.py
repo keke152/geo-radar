@@ -2,7 +2,7 @@ import json,sqlite3,uuid,os
 from copy import deepcopy
 from contextlib import contextmanager
 from datetime import datetime,timezone
-from config import DEFAULT_PROFILE,DEFAULT_SETTINGS,PLATFORMS,default_platform
+from config import DEFAULT_PROFILE,DEFAULT_SETTINGS,PLATFORMS,default_platform,effective_platform_config
 from projects import project_home,current_project_id,blank_profile
 
 def now():return datetime.now(timezone.utc).isoformat(timespec='seconds')
@@ -97,7 +97,8 @@ def init(profile=None,seed=True):
   c.execute("UPDATE tasks SET status='interrupted',note='服务重启，执行结果不确定；请先核对平台会话再决定是否创建新任务',updated_at=? WHERE status='running'",(now(),))
 
 def get_meta(key):
- with db() as c:return json.loads(c.execute('SELECT value FROM meta WHERE key=?',(key,)).fetchone()['value'])
+ with db() as c:value=json.loads(c.execute('SELECT value FROM meta WHERE key=?',(key,)).fetchone()['value'])
+ return effective_platform_config(value) if key.startswith('platform:') else value
 def set_meta(key,value):
  with db() as c:c.execute('INSERT OR REPLACE INTO meta VALUES(?,?)',(key,json.dumps(value,ensure_ascii=False)))
 def get_web_dispatch_paused(connection=None):
@@ -119,19 +120,27 @@ def get_web_verification_holds(connection=None):
  return {row['key'].removeprefix(WEB_VERIFICATION_PREFIX):json.loads(row['value'])
          for row in connection.execute('SELECT key,value FROM meta WHERE key LIKE ?', (WEB_VERIFICATION_PREFIX+'%',))}
 
-def hold_web_verification(pid,code='security_verification'):
+def hold_web_verification(pid,code='security_verification',*,draft_stage=None):
  with db() as c:
   key=WEB_VERIFICATION_PREFIX+pid
-  value=json.dumps({'detected_at':now(),'code':code})
+  hold={'detected_at':now(),'code':code}
+  if code=='composer_draft' and draft_stage in ('before_fill','after_fill','after_attempt'):
+   hold['draft_stage']=draft_stage
+  value=json.dumps(hold)
   # Keep the first detection time, but let a newly observed challenge take
   # precedence over an earlier draft/control problem on the same platform.
   c.execute('INSERT OR IGNORE INTO meta VALUES(?,?)',(key,value))
   if code=='security_verification':
    c.execute("UPDATE meta SET value=? WHERE key=? AND json_extract(value,'$.code') IN ('composer_draft','new_chat_blocked')",(value,key))
 
-def clear_web_verification(pid):
+def clear_web_verification(pid,*,expected=None):
+ key=WEB_VERIFICATION_PREFIX+pid
  with db() as c:
-  return bool(c.execute('DELETE FROM meta WHERE key=?',(WEB_VERIFICATION_PREFIX+pid,)).rowcount)
+  if expected is not None:
+   # A challenge discovered during the page check must not be cleared by that check.
+   c.execute('BEGIN IMMEDIATE')
+   if get_web_verification_holds(c).get(pid)!=expected:return False
+  return bool(c.execute('DELETE FROM meta WHERE key=?',(key,)).rowcount)
 
 def records(table):
  if table not in {'keywords','documents','tasks','schedules'}:raise ValueError('invalid table')

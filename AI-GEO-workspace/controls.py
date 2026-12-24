@@ -111,7 +111,7 @@ CONTROL_SCAN=r'''({config,include_candidates=false,draft_only=false})=>{
  const send=actions.filter(e=>/send|发送|submit|enter[-_](button|icon)/i.test(label(e))&&!/upload|share|上传|分享|转发|发送文件|发送给/i.test(label(e)));
  const fresh=freshActions.filter(e=>/新对话|新建对话|开启新对话|new[-_ ]?chat|create[-_ ]?conversation/i.test(label(e)));
  if(editors.length===1)suggestions.composer=selector(editors[0]);
- if(send.length===1&&!controls.send_button.found)suggestions.send_button=selector(send[0]);
+ if(!config.send_key&&send.length===1&&!controls.send_button.found)suggestions.send_button=selector(send[0]);
  if(fresh.length===1&&!controls.new_chat_selector.found)suggestions.new_chat_selector=selector(fresh[0]);
  const generating=actions.some(e=>!disabled(e)&&/停止生成|停止回答|停止输出|stop[ _-]?(?:generating|response)|stop[-_](?:button|btn)/i.test(label(e)));
  const result={generation_active:generating,composer_found:!!composer,composer_editable:composerEditable,composer_in_view:!!rect&&rect.top>=0&&rect.left>=0&&rect.bottom<=innerHeight&&rect.right<=innerWidth,

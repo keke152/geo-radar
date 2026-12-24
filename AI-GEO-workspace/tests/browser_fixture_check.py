@@ -1,6 +1,11 @@
 """A real Edge end-to-end test against an isolated local fixture, not live platforms."""
-import asyncio,json,os,tempfile,threading
+import asyncio,json,os,tempfile,threading,sys
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+
+# Allow the documented ``python tests/browser_fixture_check.py`` invocation
+# from the repository root as well as importing this module through unittest.
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 
 scratch=tempfile.TemporaryDirectory(prefix='junhe-browser-fixture-')
 os.environ['JUNHE_HOME']=scratch.name;os.environ['JUNHE_BROWSER_HEADLESS']='1'
@@ -64,6 +69,11 @@ async def main():
   assert normalized['suggestions']['send_button']=='button[data-testid="fixture-send"]'
   shortcut=await bridge.inspect('deepseek',{**config,'send_button':'','send_key':'Enter'})
   assert shortcut['send_state']=='shortcut' and not shortcut['send_found']
+  await page.locator('[data-testid=fixture-send]').evaluate('(e)=>e.remove()')
+  shortcut=await bridge.inspect('deepseek',{**config,'send_button':'','send_key':'Enter'},include_candidates=True)
+  assert 'send_button' not in shortcut['suggestions']
+  button_mode=await bridge.inspect('deepseek',{**config,'send_button':'','send_key':''},include_candidates=True)
+  assert 'send_button' in button_mode['suggestions']
   # The picker must reject the editor as a send target without submitting.
   await bridge.pick('deepseek','send_button');await page.locator('#composer').click()
   rejected_send=await bridge.picked('deepseek')

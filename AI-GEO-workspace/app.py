@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse,JSONResponse,Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel,Field
 from content_api import router as content_router
-from config import (ROOT,VERSION,APP_NAME,PLATFORMS,supported_channels,
+from config import (ROOT,VERSION,APP_NAME,PLATFORMS,supported_channels,effective_platform_config,
                     PLATFORM_BATCH_QUESTION_LIMIT,PLATFORM_SCHEDULE_QUESTION_LIMIT)
 from storage import init,db,get_meta,set_meta,records,ident,now,update_task,get_web_verification_holds,clear_web_verification,resume_web_dispatch
 from domain import make_prompt,analyze,brand_hint,public_pack
@@ -577,13 +577,16 @@ class PlatformConfig(BaseModel):
  send_key:str=''
  ready:bool=False
  search_enabled:bool=False
+ def wizard_config(self):
+  return effective_platform_config(self.model_dump())
+
 @app.put('/api/platforms/{pid}')
 async def configure_platform(pid:str,body:PlatformConfig):
  if pid not in PLATFORMS:raise HTTPException(404,'平台不存在')
  if body.channel not in supported_channels(pid) or body.send_key not in ('','Enter','Control+Enter'):raise HTTPException(422,'该平台不支持此通道，或快捷键无效')
  if body.channel=='api' and not PLATFORMS[pid]['api']:raise HTTPException(422,'该平台只有网页通道')
  if runner.busy(pid):raise HTTPException(409,'该平台正在执行任务，请等待完成后再修改连接配置')
- value=body.model_dump()
+ value=body.wizard_config()
  for key in ('composer','send_button','new_chat_selector','reply_selector','model'):value[key]=value[key].strip()
  missing=[]
  if not value['composer']:missing.append('输入框')
@@ -631,10 +634,17 @@ async def close_platform_browsers():
 async def resume_platform_browsers():
  if runner.web_closing:raise HTTPException(409,'正在关闭专用网页，请稍候。')
  with db() as c:resume_web_dispatch(c)
- message='网页任务已恢复，待执行任务可自动打开专用网页。'
- if get_meta('settings')['paused']:message='网页暂停已解除。总队列仍暂停，计划不会入队。'
- elif not runner.snapshot()['queued']:message='已允许网页发送。没有排队中的任务，待连接任务需在登录后单独继续。'
- return {'message':message}
+ snapshot=runner.snapshot()
+ counts=snapshot['web_queued_by_platform']
+ held=snapshot['verification_holds']
+ blocked=sum(n for pid,n in counts.items() if pid in held)
+ available=sum(counts.values())-blocked
+ message='已允许网页发送。'
+ if get_meta('settings')['paused']:message+='总队列仍暂停，点击顶部「继续队列」后才会调度。'
+ elif available:message+=f'有 {available} 条网页任务等待调度。'
+ elif not blocked:message+='暂无排队的网页任务。待配置任务需在登录后单独继续。'
+ if blocked:message+=f'仍有 {blocked} 条任务等待平台检查，请查看下方提示。'
+ return {'message':message,'web_queued':available+blocked,'held_web_queued':blocked}
 
 class Pick(BaseModel):
  kind:str=Field(default='',max_length=40)
@@ -662,14 +672,28 @@ async def platform_action(pid:str,action:str,body:Pick|None=None):
     if result.get('needs_user_action'):raise HTTPException(409,result['message'])
     if not result['open'] or result.get('code')!='ready' or not result.get('composer_editable'):
      raise HTTPException(409,'请打开平台专用窗口并完成验证，回到可以输入问题的对话页后重新检查。')
-    if result.get('composer_empty') is not True:
+    if result.get('generation_active'):
+     raise HTTPException(409,'专用窗口还在生成回答，请等回答结束后再检查。')
+    if result.get('composer_empty') is False:
      raise HTTPException(409,'专用窗口还有未发送内容，请先保留或处理草稿，再继续队列。')
+    if result.get('composer_empty') is not True:
+     raise HTTPException(409,'暂时无法确认输入框是否为空，请等页面加载完毕后再检查。')
     if hold.get('code')=='new_chat_blocked' and not result.get('fresh_chat_ready') and not result.get('controls',{}).get('new_chat_selector',{}).get('enabled'):
      raise HTTPException(409,'新对话入口仍不可用，请先关闭遮挡它的弹窗或在连接向导重新识别。')
-    resumed=clear_web_verification(pid)
-   return {'resumed':resumed,'message':'页面检查通过，网页队列已恢复。已发送的问题可从原会话重新采集。'}
+    if not clear_web_verification(pid,expected=hold):
+     raise HTTPException(409,'平台状态已变化，请重新检查专用窗口。')
+   snapshot=runner.snapshot()
+   web_paused=snapshot['web_dispatch_paused']
+   paused=get_meta('settings')['paused']
+   queued=snapshot['web_queued_by_platform'].get(pid,0)
+   message=PLATFORMS[pid]['name']+'检查通过，已解除该平台的暂停。'
+   if web_paused:
+    message+=('当前模式未启用网页发送。' if os.getenv('GEO_SERVER_MODE')=='api' else '网页任务仍暂停，需点击「恢复网页任务」。')
+   if paused:message+='总队列仍暂停，需点击顶部「继续队列」。'
+   if queued:message+=f'该平台有 {queued} 条网页任务排队。'
+   return {'resumed':True,'web_dispatch_paused':web_paused,'paused':paused,'web_queued':queued,'message':message}
   if action=='check-new-chat' and pid=='doubao':
-   cfg=body.config.model_dump() if body and body.config else get_meta('platform:'+pid)
+   cfg=body.config.wizard_config() if body and body.config else get_meta('platform:'+pid)
    return await runner.browser.check_doubao_chat(cfg)
   if action=='connect':
    await runner.browser.connect(pid)
@@ -684,7 +708,7 @@ async def platform_action(pid:str,action:str,body:Pick|None=None):
    await runner.browser.close(pid)
    return {'message':'工作台管理的浏览器已关闭，登录资料仍保存在本机' if owned else '工作台当前未接管该平台窗口。若旧专用Edge仍开着，请先关闭那个旧窗口，再重新连接。'}
   if action in ('inspect','reveal','diagnose'):
-   cfg=body.config.model_dump() if body and body.config else get_meta('platform:'+pid)
+   cfg=body.config.wizard_config() if body and body.config else get_meta('platform:'+pid)
    result=await (runner.browser.inspect(pid,cfg,include_candidates=True) if action=='diagnose' else runner.browser.reveal(pid,cfg) if action=='reveal' else runner.browser.inspect(pid,cfg))
    if result.get('needs_user_action'):raise HTTPException(409,result['message'])
    return result
@@ -750,10 +774,17 @@ async def capture_answer(tid:str):
  except Exception:name=task['screenshot']
  update_task(tid,answer=result['answer'],screenshot=name,status='needs_review',reviewed=0,metrics=json.dumps(metrics,ensure_ascii=False),note=result['note'])
  return {'message':result['note'],'task_id':tid,'answer_length':len(result['answer']),'status':'needs_review'}
+class RetryTask(BaseModel):
+ confirmed_unsent:bool=Field(default=False,strict=True)
+
 @app.post('/api/tasks/{tid}/retry')
-def retry(tid:str):
+def retry(tid:str,review:RetryTask|None=None):
  with db() as c:
-  changed=c.execute("UPDATE tasks SET status='queued',updated_at=? WHERE id=? AND deleted_at IS NULL AND status='waiting_setup'",(now(),tid)).rowcount
+  row=c.execute("SELECT metrics FROM tasks WHERE id=? AND deleted_at IS NULL AND status='waiting_setup'",(tid,)).fetchone()
+  if row and json.loads(row['metrics']).get('execution_error',{}).get('draft_filled') and not (review and review.confirmed_unsent):
+   raise HTTPException(409,'问题曾填入输入框。请在任务详情中核对原会话，确认没有手动发送后再继续。')
+  changed=row and c.execute("""UPDATE tasks SET status='queued',updated_at=? WHERE id=? AND deleted_at IS NULL
+      AND status='waiting_setup' AND sent_at IS NULL AND coalesce(answer,'')='' AND metrics=?""",(now(),tid,row['metrics'])).rowcount
   if not changed:raise HTTPException(409,'仅未删除的待配置任务可重试；已发送/不确定任务需先核对，不能自动重发')
  return {'message':'已重新排队'}
 @app.post('/api/tasks/{tid}/verify')

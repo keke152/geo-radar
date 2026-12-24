@@ -6,7 +6,7 @@ ROOT=Path(__file__).resolve().parent
 load_dotenv(ROOT/'.env',override=False)
 HOME=Path(os.getenv('JUNHE_HOME',str(ROOT/'runtime'))).resolve()
 HOME.mkdir(parents=True,exist_ok=True)
-VERSION='2.2.1'
+VERSION='2.2.2'
 APP_NAME='GEO Radar · 品牌雷达'
 PLATFORM_BATCH_QUESTION_LIMIT=5
 PLATFORM_SCHEDULE_QUESTION_LIMIT=30
@@ -29,6 +29,12 @@ DEFAULT_SETTINGS={'interval_seconds':45,'daily_limit':300,'paused':False,'parall
 def default_platform(pid):
  return {'id':pid,'channel':'web','model':'','composer':'textarea, [contenteditable="true"][role="textbox"], [contenteditable="true"]',
  'send_button':'','reply_selector':'','new_chat_selector':'','send_key':'','ready':False,'search_enabled':False}
+
+def effective_platform_config(value):
+ # Old wizards could detect a button even when the user chose a keyboard shortcut.
+ if value.get('channel')=='web' and value.get('send_key') in ('Enter','Control+Enter'):
+  return {**value,'send_button':''}
+ return value
 
 def supported_channels(pid):
  return ('web','api') if PLATFORMS[pid]['api'] else ('web',)

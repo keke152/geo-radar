@@ -90,6 +90,7 @@ class VerificationQueueTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(runner.browser, 'send', new=AsyncMock(side_effect=error)):
             await runner.execute(original)
         self.assertEqual(get_web_verification_holds()['doubao']['code'], 'composer_draft')
+        self.assertEqual(get_web_verification_holds()['doubao']['draft_stage'], 'after_fill')
         clear_web_verification('doubao')
         with patch.object(runner, 'execute', new=AsyncMock()) as execute:
             await runner.tick()
@@ -98,6 +99,16 @@ class VerificationQueueTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(saved['status'], 'waiting_setup')
         self.assertIsNone(saved['sent_at'])
         self.assertIn('若已手动发送', saved['note'])
+        evidence = json.loads(saved['metrics'])['execution_error']
+        self.assertTrue(evidence['draft_filled'])
+        self.assertFalse(evidence['retry_safe'])
+        async with self.http_client(runner) as client:
+            path = '/api/tasks/' + saved['id'] + '/retry'
+            self.assertEqual((await client.post(path)).status_code, 409)
+            self.assertEqual((await client.post(path, json={'confirmed_unsent': False})).status_code, 409)
+            self.assertEqual(records('tasks')[0]['status'], 'waiting_setup')
+            self.assertEqual((await client.post(path, json={'confirmed_unsent': True})).status_code, 200)
+            self.assertEqual(records('tasks')[0]['status'], 'queued')
 
     async def test_repeated_preparation_problem_holds_only_the_affected_platform(self):
         from browser_bridge import preparation_block
@@ -117,6 +128,86 @@ class VerificationQueueTests(unittest.IsolatedAsyncioTestCase):
                 with patch.object(runner,'execute',new=AsyncMock()) as send:
                     await runner.tick()
                     send.assert_not_awaited()
+
+    def http_client(self, runner):
+        self.enterContext(patch.object(app, 'runner', runner))
+        self.enterContext(patch.object(app, 'active_project_id', 'default'))
+        return httpx.AsyncClient(transport=httpx.ASGITransport(app=app.app),
+                                 base_url='http://127.0.0.1:8020', headers=test_workspace.HEADERS)
+
+    async def test_platform_check_is_independent_of_both_pause_switches(self):
+        from storage import get_meta, get_web_dispatch_paused
+        runner = Runner()
+        self.make_task('doubao', 'first')
+        self.make_task('doubao', 'second')
+        self.make_task('qwen', 'held')
+        self.make_task('deepseek', 'api', channel='api')
+        hold_web_verification('qwen', 'new_chat_blocked')
+        set_meta('web_dispatch_paused', True)
+        set_meta('settings', {**get_meta('settings'), 'paused': True})
+        hold_web_verification('doubao', 'composer_draft')
+        before = records('tasks')
+        runner.browser.inspect = AsyncMock(return_value=dict(open=True, code='ready', composer_editable=True,
+                                                            composer_empty=True, generation_active=False))
+        runner.browser.send = AsyncMock()
+        async with self.http_client(runner) as client:
+            counts = (await client.get('/api/health')).json()['queue']['web_queued_by_platform']
+            self.assertEqual(counts, {'doubao': 2, 'qwen': 1})
+            path = '/api/platforms/doubao/verification-resume'
+            reply = (await client.post(path)).json()
+            self.assertTrue(reply['resumed'])
+            self.assertEqual(reply['web_queued'], 2)
+            self.assertIn('网页任务仍暂停', reply['message'])
+            self.assertIn('总队列仍暂停', reply['message'])
+            self.assertTrue(get_web_dispatch_paused())
+            self.assertFalse((await client.post(path)).json()['resumed'])
+            runner.browser.inspect.assert_awaited_once()
+            dispatch = (await client.post('/api/platform-browser/resume')).json()
+            self.assertEqual((dispatch['web_queued'], dispatch['held_web_queued']), (3, 1))
+            self.assertIn('总队列仍暂停', dispatch['message'])
+            self.assertFalse(get_web_dispatch_paused())
+            self.assertTrue(get_meta('settings')['paused'])
+            self.assertEqual(list(get_web_verification_holds()), ['qwen'])
+        runner.browser.send.assert_not_awaited()
+        self.assertEqual(records('tasks'), before)
+
+    async def test_busy_unclear_and_superseded_checks_cannot_clear_protection(self):
+        runner = Runner()
+        hold_web_verification('doubao', 'composer_draft')
+        ready = dict(open=True, code='ready', composer_editable=True, composer_empty=True)
+        async with self.http_client(runner) as client:
+            path = '/api/platforms/doubao/verification-resume'
+            for state, reason in [({'generation_active': True}, '还在生成'), ({'composer_empty': None}, '无法确认'),
+                                  ({'composer_empty': False}, '未发送内容')]:
+                runner.browser.inspect = AsyncMock(return_value={**ready, **state})
+                response = await client.post(path)
+                self.assertEqual(response.status_code, 409)
+                self.assertIn(reason, response.json()['detail'])
+                self.assertIn('doubao', get_web_verification_holds())
+
+            def changed(*args, **kwargs):
+                hold_web_verification('doubao', 'security_verification')
+                return ready
+            runner.browser.inspect = AsyncMock(side_effect=changed)
+            self.assertEqual((await client.post(path)).status_code, 409)
+            self.assertEqual(get_web_verification_holds()['doubao']['code'], 'security_verification')
+
+    async def test_unconfirmed_attempt_is_not_auto_requeued_after_draft_release(self):
+        from browser_bridge import preparation_block
+        from storage import clear_web_verification
+        runner = Runner()
+        task = self.make_task('doubao', 'attempted once')
+        self.open_fixture_page(runner, 'doubao')
+        async def unconfirmed(pid, cfg, prompt, mode, on_sent, on_attempt):
+            on_attempt()
+            raise preparation_block('composer_draft', '发送未确认')
+        runner.browser.send = AsyncMock(side_effect=unconfirmed)
+        await runner.execute(task)
+        self.assertEqual(get_web_verification_holds()['doubao']['draft_stage'], 'after_attempt')
+        clear_web_verification('doubao')
+        await runner.tick()
+        self.assertEqual(records('tasks')[0]['status'], 'uncertain')
+        runner.browser.send.assert_awaited_once()
 
     async def test_explicit_resume_rechecks_open_page_and_never_sends(self):
         runner = Runner()

@@ -10,6 +10,13 @@
 
 [界面预览](#界面预览) · [核心能力](#核心能力) · [快速开始](#快速开始) · [完整使用说明](AI-GEO-workspace/README.md) · [架构与指标](AI-GEO-workspace/docs/architecture.md)
 
+## 2.2.2 · 平台连接与每日新题
+
+- 连接向导按选定的快捷键或按钮发送。选用 Enter 或 Ctrl + Enter 时，输入框为空导致按钮隐藏也能保存。
+- 平台页显示排队条数、上次检测时间和暂停原因。先保留草稿，核对原会话并确认输入框为空，再点「检查并继续」。这只解除当前平台的阻塞，网页发送和总队列保留原设置。
+- 程序已填入问题但发送前遇到验证或控件异常时，任务留在「需处理」。先查看任务详情和原对话，确认没有手动发送后才重新排队。
+- 指定品牌的「渠道证据检查」每日新题增加了品牌运营、商品标识和售后责任等角度，沿用主题、平台和条数。提问不预填企业名称，品牌定向问题与自然发现分开统计。
+
 ## 2.2.1 · 云端工作台与内容工作室
 
 从「GEO 运营」查看品牌在回答中的出现情况，打开原问题生成写作简报。在「内容工作室」核对品牌事实、写稿、审核、登记发布并安排复测。提问监测与文章创作分别保存。
@@ -175,12 +182,14 @@ AI-GEO-workspace/
 └─ docs/                       架构、使用说明与界面截图
 ```
 
-本次更新通过 **291 项单元及 HTTP 测试**和 **44 项离线浏览器测试**。截图来自隔离的演示项目，生成过程未连接平台账号或发送问题。
+2.2.2 在 Windows 上通过 **426 项 Python 测试**、**15 组离线检查脚本**和 **7 项 Node.js 测试**。浏览器检查使用隔离数据，未向真实 AI 平台发送问题。
 
 ```powershell
 # 在 AI-GEO-workspace 目录执行
 .\.venv\Scripts\python -m unittest discover -s tests -p "test_*.py" -v
 .\.venv\Scripts\python tests\ui_submission_checks.py
+.\.venv\Scripts\python tests\connection_wizard_checks.py
+node --test tests\editor_checks.js
 .\.venv\Scripts\python tests\showcase_capture.py
 ```
 

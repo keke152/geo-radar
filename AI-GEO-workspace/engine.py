@@ -198,6 +198,8 @@ class Runner:
    error_metrics['execution_error']={'type':type(exc).__name__,'phase':self.phases.get(tid,'unknown'),
       'send_attempted':send_attempted if task['channel']=='web' else attempted,'send_confirmed':sent,'retry_safe':task['channel']=='web' and not send_attempted,
       'stage_evidence_version':1}
+   if getattr(exc,'draft_filled',False):
+    error_metrics['execution_error'].update(draft_filled=True,retry_safe=False)
    logging.getLogger(__name__).warning('Task execution blocked: platform=%s phase=%s type=%s send_attempted=%s send_confirmed=%s',
                                      pid,self.phases.get(tid,'unknown'),type(exc).__name__,send_attempted,sent)
    update_task(tid,status=status,note=message,metrics=json.dumps(error_metrics,ensure_ascii=False))
@@ -250,7 +252,8 @@ class Runner:
    message=str(exc)
    code=getattr(exc,'page_guard_code',None)
    if task['channel']=='web' and code in ('security_verification','composer_draft','new_chat_blocked'):
-    hold_web_verification(pid,code)
+    stage='after_attempt' if send_attempted else 'after_fill' if getattr(exc,'draft_filled',False) else 'before_fill'
+    hold_web_verification(pid,code,draft_stage=stage)
     # A draft we just filled may be submitted manually before the hold is
     # released. Only untouched tasks can safely resume without a review.
     if not send_attempted and not getattr(exc,'draft_filled',False):status='queued'
@@ -313,9 +316,10 @@ class Runner:
    held=get_web_verification_holds(c)
    web_paused=get_web_dispatch_paused(c)
   dispatchable=[row for row in rows if row['channel']!='web' or (not web_paused and row['platform'] not in held)]
-  positions={};platform_counts={};cooldowns={pid:max(0,int(t-time.time()+.999)) for pid,t in self.next_by_platform.items()}
+  positions={};platform_counts={};web_counts={};cooldowns={pid:max(0,int(t-time.time()+.999)) for pid,t in self.next_by_platform.items()}
   for row in rows:
    pid=row['platform'];platform_counts[pid]=platform_counts.get(pid,0)+1;positions[row['id']]=platform_counts[pid]
+   if row['channel']=='web':web_counts[pid]=web_counts.get(pid,0)+1
   settings=get_meta('settings');healthy=bool(self.jobs and not self.jobs[0].done())
   scheduler_alive=bool(len(self.jobs)>1 and not self.jobs[1].done())
   scheduler_stopped=len(self.jobs)>1 and not scheduler_alive
@@ -336,7 +340,7 @@ class Runner:
           'active':[{'id':tid,'platform':pid,'phase':self.phases.get(tid,'sending')} for tid,pid in self.active.items()],
           'active_count':len(self.active),'parallel_limit':1 if self.limits else settings.get('parallel_platforms',6),
           'server_limits':self.limits.status() if self.limits else None,
-          'queued':len(rows),'waiting_setup':counts.get('waiting_setup',0),'positions':positions,'verification_holds':held,'web_dispatch_paused':web_paused,
+          'queued':len(rows),'web_queued_by_platform':web_counts,'waiting_setup':counts.get('waiting_setup',0),'positions':positions,'verification_holds':held,'web_dispatch_paused':web_paused,
           'platform_cooldowns':cooldowns,'cooldown_seconds':cooldown,
           'next_dispatch_at':datetime.fromtimestamp(self.next_dispatch_at,timezone.utc).isoformat() if self.next_dispatch_at else '',
           'heartbeat':self.heartbeat,'error':'；'.join(message for message in (self.worker_error,scheduler_error) if message)}

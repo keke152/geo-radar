@@ -23,6 +23,7 @@ const selected=selector=>[...document.querySelectorAll(selector+' input:checked'
 const platformVerificationHold=pid=>data?.queue?.verification_holds?.[pid];
 const holdLabel=pid=>({composer_draft:'待处理草稿',new_chat_blocked:'待检查新对话入口'}[platformVerificationHold(pid)?.code]||'待人工验证');
 const heldWebTask=t=>t.channel==='web'&&['queued','waiting_setup'].includes(t.status)&&Boolean(platformVerificationHold(t.platform));
+const needsDraftReview=t=>t.status==='waiting_setup'&&t.metrics?.execution_error?.draft_filled===true;
 const stoppedForVerification=t=>t.channel==='web'&&['waiting_setup','sent','needs_review','uncertain'].includes(t.status)&&
  (t.metrics?.page_guard_code==='security_verification'||t.note?.startsWith('平台当前显示安全验证。'));
 const missingOriginal=t=>t.status==='sent'&&t.metrics?.verification_note?.includes('对话不存在');
@@ -41,6 +42,7 @@ function preparationIssue(t){
  return null;
 }
 function taskStatusLabel(t){
+ if(needsDraftReview(t))return '待核对草稿';
  if(missingOriginal(t))return '已发送 · 原对话不可用';
  if(t.status==='queued'&&heldWebTask(t)&&platformVerificationHold(t.platform)?.code==='composer_draft')return '排队中 · 等待窗口恢复';
  if(heldWebTask(t)||(stoppedForVerification(t)&&platformVerificationHold(t.platform)))return holdLabel(t.platform);
@@ -67,10 +69,11 @@ function taskStatusLabel(t){
  return labels[t.status]||t.status;
 }
 function taskWaitDescription(t){
+ if(needsDraftReview(t))return '程序已填写问题，未触发发送。请先核对原会话，若已手动发送，请勿重试。';
  if(missingOriginal(t))return t.metrics.verification_note.replace(/[。；]+$/,'')+'。原问题'+(t.screenshot?'和截图':'')+'已保留。';
  if(heldWebTask(t)){
   const code=platformVerificationHold(t.platform)?.code;
-  if(code==='composer_draft')return t.status==='queued'?'平台窗口有草稿。处理后到「平台」检查并继续，排队任务将依次执行。':'请核对专用窗口中的草稿。已手动发送的问题请勿重试。';
+  if(code==='composer_draft')return t.status==='queued'?'上次检测到草稿。到「平台」核对并解除暂停，队列运行后任务将依次执行。':'请核对专用窗口中的草稿。已手动发送的问题请勿重试。';
   if(code==='new_chat_blocked')return '请检查专用窗口中的新对话入口及遮挡它的弹窗，再到「平台」检查并继续。';
  }
 
@@ -146,7 +149,7 @@ function taskTable(tasks,{timeZone='Asia/Shanghai'}={}){
   const tone=task.status==='completed'?'green':['failed','uncertain','interrupted'].includes(task.status)?'red':'amber';
   const statusNote=task.status==='completed'?'完整回答已保存':taskWaitDescription(task)||task.note.slice(0,70);
   const created=new Date(task.created_at).toLocaleString('zh-CN',{timeZone,month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});
-  const resume=task.status==='waiting_setup'&&!heldWebTask(task)?`<button type="button" class="btn small" data-resume-task="${esc(task.id)}">继续此任务</button>`:'';
+  const resume=task.status==='waiting_setup'&&!heldWebTask(task)&&!needsDraftReview(task)?`<button type="button" class="btn small" data-resume-task="${esc(task.id)}">继续此任务</button>`:'';
   return `<tr role="row">
    <td role="cell">${esc(platform?.name||task.platform)}<small>${channelLabel(task.channel)}</small></td>
    <td role="cell"><div class="keyword">${esc(task.keyword)}</div><small>${mode}${brandHint}${continuation}</small></td>
@@ -188,7 +191,14 @@ function renderDispatchGuide(){
   parts.push('本机保留历史记录。计划和网页任务由云端接管。如连接未打开，请双击桌面「打开GEO工作台」。');
  }else if(!['api','preview'].includes(data.server_mode)){
   if(mainPaused)parts.push(q.web_dispatch_paused?'总队列和网页发送都已暂停。恢复网页发送后，还需点击顶部「继续队列」才能调度。':'总队列已暂停。需要调度计划时，请点击顶部「继续队列」。');
-  else if(q.web_dispatch_paused)parts.push('计划可入队，网页发送已暂停。恢复后将处理排队中的任务。');
+  else if(q.web_dispatch_paused)parts.push('计划可入队，网页发送已暂停。恢复后仅调度已通过检查的平台。');
+  const counts=q.web_queued_by_platform;
+  if(counts){
+   const total=Object.values(counts).reduce((sum,n)=>sum+n,0);
+   const blocked=Object.entries(counts).reduce((sum,[pid,n])=>sum+(platformVerificationHold(pid)?n:0),0);
+   if(blocked&&blocked===total)parts.push('排队的 '+total+' 条网页任务均需先检查对应平台。');
+   else if(blocked)parts.push('网页排队 '+total+' 条，其中 '+blocked+' 条还需在下方检查对应平台。');
+  }
   if(cloud && limits){
    const count=data.platforms.filter(p=>p.browser_open).length;
    parts.push('云端已打开 '+count+' / '+(limits.window_limit||1)+' 个平台，后台逐条执行。');
@@ -236,25 +246,45 @@ async function changePlatformBrowserDispatch(action){
 $('#close-all-platform-webpages').onclick=()=>changePlatformBrowserDispatch('close-all');
 $('#resume-platform-web-tasks').onclick=()=>changePlatformBrowserDispatch('resume');
 
+function platformHoldReason(hold){
+ if(hold.code==='new_chat_blocked')return '上次未能打开新对话。请检查是否有弹窗遮挡，或在连接向导重新识别入口。';
+ if(hold.code!=='composer_draft')return '上次检测到安全验证。请在专用窗口本人完成验证，再回来检查。';
+ if(hold.draft_stage==='after_attempt')return '已尝试发送，未收到确认。请先核对原会话，避免重复发送。';
+ if(hold.draft_stage==='after_fill')return '问题已填入，程序未发送。请核对输入框和原会话，这条任务需单独处理。';
+ return '上次检查时输入框有内容。请先保留或处理草稿，确认输入框为空后再检查。';
+}
+function holdSummary(p,hold){
+ const items=[p.browser_open?'窗口已打开':'窗口已关闭'];
+ const count=data.queue?.web_queued_by_platform?.[p.id];
+ if(count)items.push('排队 '+count+' 条');
+ if(Number.isFinite(Date.parse(hold.detected_at))){
+  const time=new Date(hold.detected_at).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});
+  items.push('上次检测 '+time);
+ }
+ return items.map(text=>'<span>'+esc(text)+'</span>').join('');
+}
 function renderPlatformCard(p){
- const held=p.channel==='web'&&Boolean(platformVerificationHold(p.id));
+ const hold=p.channel==='web'&&platformVerificationHold(p.id);
+ const held=Boolean(hold);
  const opening=connectingPlatforms.has(p.id),checking=checkingVerification.has(p.id);
  const status=p.channel==='api'?(p.model&&p.key_configured?'API已配置 · 待实际调用验证':'待配置模型ID与本机Key'):
   opening?'正在打开专用Edge，请稍候…':
-  held?'此平台网页队列已暂停。'+holdLabel(p.id)+'。':
+  held?platformHoldReason(hold):
   p.connection?.navigation_error?'浏览器已打开 · 网页加载待检查':
   p.browser_open?(p.ready?'已保存标定 · 执行前请确认登录有效':'已打开 · 请本人登录，再完成标定'):
   p.ready&&p.connection?.profile_saved?'标定已保存 · 当前窗口已断开，可恢复会话':'未连接 · 第一步：打开专用Edge';
- const holdActions=`<button type="button" class="btn light" data-open-verification-window="${esc(p.id)}" ${opening?'disabled':''}>${opening?'正在打开…':'切换到专用窗口'}</button>
-  <button type="button" class="btn primary" data-resume-verification="${esc(p.id)}" ${checking?'disabled':''}>${checking?'正在检查…':'检查并继续'}</button>
+ const holdHint=!p.browser_open?'先打开专用窗口，再点「检查并继续」。打开窗口不会发送问题。':
+  data.queue?.web_dispatch_paused?'检查通过后，网页发送仍暂停。':data.settings.paused?'检查通过后，总队列仍暂停。':'检查通过后，本平台排队中的网页任务可继续执行。';
+ const holdActions=`<button type="button" class="btn ${p.browser_open?'light':'primary'}" data-open-verification-window="${esc(p.id)}" ${opening||checking?'disabled':''}>${opening?'正在打开…':p.browser_open?'切换到专用窗口':'打开专用窗口'}</button>
+  ${p.browser_open?`<button type="button" class="btn primary" data-resume-verification="${esc(p.id)}" ${checking||opening?'disabled':''}>${checking?'正在检查…':'检查并继续'}</button>`:''}
   <button type="button" class="btn small" data-configure="${esc(p.id)}">连接向导</button>`;
  const defaultActions=`${p.channel==='web'?`<button type="button" class="btn light" data-connect="${esc(p.id)}" ${opening?'disabled':''}>${opening?'正在打开…':p.browser_open?'切换到登录窗口':p.ready&&p.connection?.profile_saved?'恢复连接':'打开登录'}</button>`:''}
   <button type="button" class="btn primary" data-configure="${esc(p.id)}">连接向导</button>`;
  return `<article class="platform-card"><div class="platform-top"><span class="platform-symbol">${esc(p.name.slice(0,2))}</span><div><h3>${esc(p.name)}</h3><small>${p.channel==='api'?'官方 API':'专用浏览器'}</small></div>${held?`<span class="pill amber">${esc(holdLabel(p.id))}</span>`:''}</div>
   <p class="platform-status">${esc(status)}</p>
-  ${held?'':`<div class="connection-mini-steps"><span class="${p.browser_open?'done':''}">1 打开</span><span>2 本人登录</span><span class="${p.ready?'done':''}">3 标定保存</span></div>`}
+  ${held?`<div class="hold-summary">${holdSummary(p,hold)}</div>`:`<div class="connection-mini-steps"><span class="${p.browser_open?'done':''}">1 打开</span><span>2 本人登录</span><span class="${p.ready?'done':''}">3 标定保存</span></div>`}
   <div class="row-actions">${held?holdActions:defaultActions}</div>
-  <p class="platform-hint">${held?'已发送的任务可在详情中采集原回答，其余任务在本平台等待。':p.api?'网页与API回答分别记录，不混同App搜索表现。':'当前仅保留网页，不以其他模型API替代。'}</p></article>`;
+  <p class="platform-hint">${held?holdHint:p.api?'网页与API回答分别记录，不混同App搜索表现。':'当前仅保留网页，不以其他模型API替代。'}</p></article>`;
 }
 function render(){
  const modeBanner=$('#geo-server-mode');
@@ -329,6 +359,7 @@ async function cancelActivePick(){
 function platformFormValue(){
  const value={channel:$('#cfg-channel').value,model:$('#cfg-model').value,send_key:$('#cfg-send_key').value,ready:$('#cfg-ready').checked,search_enabled:$('#cfg-search').checked};
  for(const key of ['composer','send_button','new_chat_selector','reply_selector'])value[key]=$('#cfg-'+key).value.trim();
+ if(value.channel==='web'&&value.send_key)value.send_button='';
  return value;
 }
 function saveFeedback(message,state='error'){
@@ -339,6 +370,10 @@ function saveFeedback(message,state='error'){
 function controlFingerprint(){return JSON.stringify(['composer','send_button','new_chat_selector','reply_selector','send_key'].map(key=>$('#cfg-'+key)?.value||''));}
 function refreshCalibrationStatus(inspection=null){
  const form=$('#platform-form');if(!form)return;
+ const keyboard=Boolean($('#cfg-send_key').value);
+ $('#cfg-send_button').disabled=keyboard;
+ form.querySelector('[data-pick="send_button"]').disabled=keyboard;
+ $('#send-mode-help').textContent=keyboard?'已选快捷键，无需标定发送按钮。检查和保存都不会发送消息。':'空输入时按钮可能隐藏。可先在专用窗口输入文字再检查，检查后请处理草稿。';
  if(inspection)form._inspection={result:inspection,fingerprint:controlFingerprint()};
  const result=form._inspection?.fingerprint===controlFingerprint()?form._inspection.result:null;
  const fields={composer:'输入框',send_button:'发送方式',new_chat_selector:'新对话',reply_selector:'回答区域'};
@@ -346,7 +381,8 @@ function refreshCalibrationStatus(inspection=null){
   const el=$('#status-'+key);if(!el)continue;
   const configured=Boolean($('#cfg-'+key).value.trim());
   const shortcut=key==='send_button'&&$('#cfg-send_key').value;
-  const checked=key==='new_chat_selector'&&result?.fresh_chat_ready
+  const checked=shortcut&&!result?.needs_user_action
+   ?{state:'shortcut',message:'使用 '+shortcut+' 快捷键，无需检查按钮'}:key==='new_chat_selector'&&result?.fresh_chat_ready
    ?{state:'fresh_home',found:true,message:'已在空白新对话，可直接使用'}:result?.controls?.[key];
   const optionalReplyMissing=key==='reply_selector'&&checked&&['missing','hidden'].includes(checked.state);
   el.textContent=title+'：'+(optionalReplyMissing?'当前页未匹配，出现回答后再检查（可选）':checked?.message|| (shortcut?'使用 '+shortcut+' 快捷键':configured?'规则已填写，尚未检测':'尚未配置'+(key==='reply_selector'?'（可选）':'')));
@@ -355,7 +391,7 @@ function refreshCalibrationStatus(inspection=null){
  }
  if(!$('#connection-states'))return;
  const p=data.platforms.find(p=>p.id===form.dataset.platformId),opened=result?result.open:p?.browser_open;
- $('#connection-states').innerHTML=`<span class="${opened?'done':''}">窗口：${opened?'已连接':'未连接'}</span><span class="${result?.composer_editable?'done':''}">输入框：${result?result.composer_editable?'可用':'未就绪':'待检查'}</span><span class="${form._loginConfirmed?'done':''}">登录：${form._loginConfirmed?'你已确认':'由本人确认'}</span><span>发送：${$('#cfg-send_key').value?'使用 '+esc($('#cfg-send_key').value):result?.controls?.send_button?.message||'待第三步检查'}</span>`;
+ $('#connection-states').innerHTML=`<span class="${opened?'done':''}">窗口：${opened?'已连接':'未连接'}</span><span class="${result?.composer_editable?'done':''}">输入框：${result?result.composer_editable?'可用':'未就绪':'待检查'}</span><span class="${form._loginConfirmed?'done':''}">登录：${form._loginConfirmed?'你已确认':'由本人确认'}</span><span>发送：${$('#cfg-send_key').value?'使用 '+esc($('#cfg-send_key').value):esc(result?.controls?.send_button?.message||'待第三步检查')}</span>`;
  const steps=form.querySelectorAll('.connection-steps li');steps[0]?.classList.toggle('complete',Boolean(opened));steps[1]?.classList.toggle('complete',Boolean(form._loginConfirmed&&result?.composer_editable));
 }
 function configModal(pid){
@@ -370,10 +406,10 @@ function configModal(pid){
    <div id="connection-states" class="connection-states" aria-label="各阶段连接状态"></div>
    <section class="guide-section"><h3>第一步：打开独立的登录窗口</h3><p>不是当前工作台内的弹窗。请留意Windows任务栏里的新Edge窗口；这里不会读取你普通浏览器的登录。</p><div class="pick-row"><button type="button" class="btn primary" data-connect="${pid}">${p.ready&&p.connection?.profile_saved?'恢复已保存会话':'打开登录窗口'}</button><button type="button" class="btn light" id="close-platform">关闭专用窗口</button></div></section>
    <section class="guide-section"><h3>第二步：在新窗口中本人登录</h3><p>选择自己的账号，完成短信、扫码或安全验证。回到问答页后检查页面。专用窗口现在按实际窗口大小显示。</p><div class="pick-row"><button type="button" class="btn light" id="inspect-platform">我已登录，检查页面</button><button type="button" class="btn light" id="reveal-composer">看不到输入框？定位输入框</button></div><p id="guide-inspect">定位只滚动到输入区域，不输入文字、不发送内容。检测到输入框也不等于账号已登录。</p></section>
-   <section class="guide-section"><h3>第三步：识别输入和发送控件</h3><p>优先自动识别，再检查控件是否可用。需要手动点选时，点击下面对应按钮并切换到专用Edge。按ESC或点“取消标定”恢复网页正常点击。</p><div class="pick-row"><button type="button" class="btn primary" id="detect-controls">自动识别控件（不发送）</button><button type="button" class="btn light" id="inspect-controls">检查发送与新对话</button>${pid==='doubao'?'<button type="button" class="btn light" id="check-doubao-chat">试开新对话（不发送）</button>':''}</div><div class="pick-row">${[['composer','① 输入框'],['send_button','② 发送按钮'],['new_chat_selector','③ 标定新对话按钮'],['reply_selector','④ 回答区域（可选）']].map(([kind,title])=>`<button type="button" class="btn light" data-pick="${kind}">${title}</button>`).join('')}<button type="button" class="btn light" id="cancel-pick">取消标定</button></div><p id="pick-status" role="status">空输入时，某些平台会隐藏或禁用发送按钮。窗口已连接和发送控件未配置是两种状态。检查不会填入或发送文字。</p><div class="calibration-status">${['composer','send_button','new_chat_selector','reply_selector'].map(key=>`<span id="status-${key}"></span>`).join('')}</div>
-   <label>发送方式：找不到发送按钮时，可选择平台支持的快捷键<select id="cfg-send_key"><option value="">使用标定的发送按钮</option><option value="Enter" ${p.send_key==='Enter'?'selected':''}>Enter 发送（请先确认平台支持）</option><option value="Control+Enter" ${p.send_key==='Control+Enter'?'selected':''}>Ctrl+Enter 发送（请先确认平台支持）</option></select></label>
+   <section class="guide-section"><h3>第三步：识别输入和发送控件</h3><p>优先自动识别，再检查控件是否可用。需要手动点选时，点击下面对应按钮并切换到专用Edge。按ESC或点“取消标定”恢复网页正常点击。</p><div class="pick-row"><button type="button" class="btn primary" id="detect-controls">自动识别控件（不发送）</button><button type="button" class="btn light" id="inspect-controls">检查发送与新对话</button>${pid==='doubao'?'<button type="button" class="btn light" id="check-doubao-chat">试开新对话（不发送）</button>':''}</div><div class="pick-row">${[['composer','① 输入框'],['send_button','② 发送按钮'],['new_chat_selector','③ 标定新对话按钮'],['reply_selector','④ 回答区域（可选）']].map(([kind,title])=>`<button type="button" class="btn light" data-pick="${kind}">${title}</button>`).join('')}<button type="button" class="btn light" id="cancel-pick">取消标定</button></div><p id="pick-status" role="status">检查不会在专用窗口输入或发送文字。</p><div class="calibration-status">${['composer','send_button','new_chat_selector','reply_selector'].map(key=>`<span id="status-${key}"></span>`).join('')}</div>
+   <label>发送方式<select id="cfg-send_key"><option value="">使用标定的发送按钮</option><option value="Enter" ${p.send_key==='Enter'?'selected':''}>Enter 发送（请先确认平台支持）</option><option value="Control+Enter" ${p.send_key==='Control+Enter'?'selected':''}>Ctrl+Enter 发送（请先确认平台支持）</option></select></label><p id="send-mode-help"></p>
    <details><summary>高级设置：查看或手动修改控件</summary>${[['composer','输入框'],['send_button','发送按钮'],['new_chat_selector','新对话按钮'],['reply_selector','单条AI回答区域']].map(([key,title])=>`<label>${title}<input id="cfg-${key}" value="${esc(p[key])}" maxlength="600"></label>`).join('')}</details>
-   </section><section class="guide-section"><h3>第四步：确认并保存</h3><label class="check"><input type="checkbox" id="cfg-ready" ${p.ready?'checked':''}>我已本人登录并检查控件，允许任务自动发送</label><p>保存后回“每日任务”，先选这一个平台试一个关键词。窗口保持打开；需要联网搜索时请本人在平台中开启。</p></section>
+   </section><section class="guide-section"><h3>第四步：确认并保存</h3><label class="check"><input type="checkbox" id="cfg-ready" ${p.ready?'checked':''}>我已本人登录并检查控件，允许任务自动发送</label><p>保存只更新连接配置。已暂停的网页任务和草稿保护会保留。</p></section>
   </div>
   <div id="api-guide" ${p.channel==='web'?'hidden':''}>
    <div class="notice"><span>API模式不需要打开网页登录。需要对应开放平台的Key和控制台有效模型ID，与消费端App回答分开记录。</span></div>
@@ -388,7 +424,7 @@ function configModal(pid){
  const form=$('#platform-form'),current=()=>$('#platform-form')===form;
  refreshCalibrationStatus();
  $('#cfg-channel').onchange=()=>{const web=$('#cfg-channel').value==='web';$('#web-guide').hidden=!web;$('#api-guide').hidden=web;};
- $('#cfg-send_key').addEventListener('change',()=>{if($('#cfg-send_key').value)$('#cfg-send_button').value='';$('#cfg-ready').checked=false;refreshCalibrationStatus();});
+ $('#cfg-send_key').addEventListener('change',()=>{if($('#cfg-send_key').value&&pickPlatform===pid)cancelActivePick().catch(e=>connectionFeedback(e.message,true));$('#cfg-ready').checked=false;refreshCalibrationStatus();});
  $('#platform-form').addEventListener('input',event=>{if(['cfg-composer','cfg-send_button','cfg-new_chat_selector','cfg-reply_selector'].includes(event.target.id))$('#cfg-ready').checked=false;$('#saved-summary').hidden=true;$('#return-to-tasks').hidden=true;refreshCalibrationStatus();saveFeedback('配置已修改，请检查后保存。','neutral');});
  $('#platform-form').addEventListener('submit',async event=>{
   event.preventDefault();const button=$('#save-platform-config');if(button.disabled)return;
@@ -399,10 +435,12 @@ function configModal(pid){
    if(body.channel==='web'&&body.ready&&(!body.composer||(!body.send_button&&!body.send_key)))throw new Error('尚未保存：缺少'+(!body.composer?'输入框；':'')+(!body.send_button&&!body.send_key?'发送按钮或快捷键。':'')+'请完成标定，或取消勾选允许自动发送，先保存草稿。');
    const result=await put('/api/platforms/'+pid,body);if(!current()){await load();return;}
    const stamp=new Date(result.saved_at).toLocaleString('zh-CN');
-   saveFeedback(result.message+' · '+stamp,'success');
+   const paused=body.channel==='web'&&data.queue?.web_dispatch_paused;
+   saveFeedback(result.message+(paused?'，网页任务仍暂停':'')+' · '+stamp,'success');
    const cfg=result.config,missing=result.readiness.missing;
    for(const key of ['composer','send_button','new_chat_selector','reply_selector'])$('#cfg-'+key).value=cfg[key];
-   if(result.inspection)refreshCalibrationStatus(result.inspection);
+   $('#cfg-send_key').value=cfg.send_key;
+   refreshCalibrationStatus(result.inspection);
    $('#saved-summary').innerHTML=`<h3>已保存的配置</h3><dl class="saved-config"><dt>平台 / 通道</dt><dd>${esc(p.name)} / ${cfg.channel==='web'?'专用Edge网页':'API'}</dd><dt>自动发送</dt><dd>${result.readiness.enabled?'已启用（本人已确认）':cfg.channel==='api'?'通过API任务调用':'未启用，当前为草稿'}</dd><dt>发送方式</dt><dd>${esc(cfg.send_button?'已记录发送按钮':cfg.send_key||'尚未配置')}</dd><dt>搜索检查</dt><dd>${result.readiness.visibility_ready?'配置已就绪，先测试一个关键词':esc(cfg.channel==='api'?'API与网页分别统计':missing.length?'仍需：'+missing.join('、'):'请勾选允许自动发送后保存')}</dd></dl><details><summary>查看保存的规则值</summary><pre class="prompt-box">${esc(JSON.stringify(cfg,null,2))}</pre></details>`;
    $('#saved-summary').hidden=false;$('#return-to-tasks').hidden=false;
    await load();
@@ -419,8 +457,12 @@ function configModal(pid){
    if(r.needs_user_action)form._loginConfirmed=false;else if(confirmLogin&&r.open)form._loginConfirmed=true;
    refreshCalibrationStatus(r);
    const message=r.needs_user_action?r.message:r.open?(r.composer_editable?'连接检查通过：工作台已接管窗口，输入框可用。第二步已完成，可以继续第三步配置发送方式。':'窗口已经连接，输入框尚未就绪。请等待平台加载、本人完成登录后再次检查。'):r.connection_error||'工作台尚未接管该平台专用窗口，请在第一步重新连接。';
-   $('#guide-inspect').textContent=message;
-   if(confirmLogin||!r.open||r.needs_user_action)connectionFeedback(message,!r.open||r.needs_user_action);
+   const draftNote=r.open&&r.composer_editable&&platformVerificationHold(pid)?.code==='composer_draft'
+    ?r.composer_empty===true?'当前输入框为空。上次的草稿保护仍生效，可回平台页点「检查并继续」。'
+    :r.composer_empty===false?'当前输入框还有内容，请先在专用窗口核对。保存配置不会清空草稿。':''
+    :'';
+   $('#guide-inspect').textContent=draftNote||message;
+   if(confirmLogin||!r.open||r.needs_user_action)connectionFeedback(draftNote||message,!r.open||r.needs_user_action);
   }catch(e){if(current())connectionFeedback(e.message,true);}finally{form._checking=false;buttons.forEach(b=>b.disabled=false);}
  }
  $('#inspect-platform').onclick=()=>inspectCurrent(true);
@@ -438,16 +480,18 @@ function configModal(pid){
  form._inspect=inspectCurrent;
  $('#detect-controls').onclick=async()=>{
   const button=$('#detect-controls');button.disabled=true;
-  try{await cancelActivePick();const r=await post(`/api/platforms/${pid}/diagnose`,{config:platformFormValue()});if(!current())return;
+  const fingerprint=controlFingerprint();
+  try{await cancelActivePick();const r=await post(`/api/platforms/${pid}/diagnose`,{config:platformFormValue()});if(!current()||fingerprint!==controlFingerprint())return;
    if(!r.open)throw new Error(r.connection_error||'请先在第一步连接专用窗口');
    if(r.needs_user_action)throw new Error(r.message);
    const changed=[];for(const [key,selector] of Object.entries(r.suggestions||{})){
+    if(key==='send_button'&&$('#cfg-send_key').value)continue;
     if(!$('#cfg-'+key)||!selector)continue;
     if(r.controls?.[key]?.found&&!r.controls[key].normalized)continue;
     if($('#cfg-'+key).value!==selector){$('#cfg-'+key).value=selector;changed.push(key);}
    }
    if(changed.length){$('#cfg-ready').checked=false;$('#saved-summary').hidden=true;saveFeedback('已填入识别建议，尚未保存。请检查后勾选允许自动发送并保存。','neutral');}
-   refreshCalibrationStatus();$('#pick-status').textContent=changed.length?'已填入识别建议。正在重新检查；识别过程没有输入或发送文字。':'没有需要替换的唯一控件。若发送按钮被隐藏，可本人先输入文字再检查；也可明确选择平台支持的快捷键。';
+   refreshCalibrationStatus();$('#pick-status').textContent=changed.length?'已填入识别建议。正在重新检查；识别过程没有输入或发送文字。':'未发现需要替换的控件。已保留当前发送方式。';
    await inspectCurrent(false);
   }catch(e){if(current()){$('#pick-status').textContent=e.message;connectionFeedback(e.message,true);}}finally{button.disabled=false;}
  };
@@ -462,7 +506,7 @@ function configModal(pid){
  $('#close-platform').onclick=async()=>{try{const r=await post(`/api/platforms/${pid}/close`);if(current()){connectionFeedback(r.message);form._inspection=null;form._loginConfirmed=false;}await load();if(current())refreshCalibrationStatus();}catch(e){if(current())connectionFeedback(e.message,true);}};
  document.querySelectorAll('[data-pick]').forEach(button=>button.onclick=async()=>{
   try{await cancelActivePick();await post(`/api/platforms/${pid}/pick`,{kind:button.dataset.pick});pickPlatform=pid;$('#pick-status').textContent='请切换到专用Edge，点击对应控件。ESC可取消这次点选。';
-   pickTimer=setInterval(async()=>{try{const r=await post(`/api/platforms/${pid}/picked`);if(!current())return;if(r.result){if(r.result.invalid){$('#pick-status').textContent=r.result.error;return;}clearInterval(pickTimer);pickTimer=null;pickPlatform=null;if(r.result.cancelled){$('#pick-status').textContent='已取消点选';return;}$('#cfg-'+r.result.kind).value=r.result.selector;$('#cfg-ready').checked=false;refreshCalibrationStatus();$('#saved-summary').hidden=true;saveFeedback('已记录控件，尚未保存。请完成其他标定后保存。','neutral');$('#pick-status').textContent='已记录这个控件（尚未保存）。请继续标定其他控件，最后勾选第四步并保存。';await inspectCurrent(false);}}catch(e){clearInterval(pickTimer);pickTimer=null;if(current())connectionFeedback(e.message,true);}},1200);
+   pickTimer=setInterval(async()=>{try{const r=await post(`/api/platforms/${pid}/picked`);if(!current()||pickPlatform!==pid)return;if(r.result){if(r.result.invalid){$('#pick-status').textContent=r.result.error;return;}clearInterval(pickTimer);pickTimer=null;pickPlatform=null;if(r.result.cancelled){$('#pick-status').textContent='已取消点选';return;}if(r.result.kind==='send_button'&&$('#cfg-send_key').value)return;$('#cfg-'+r.result.kind).value=r.result.selector;$('#cfg-ready').checked=false;refreshCalibrationStatus();$('#saved-summary').hidden=true;saveFeedback('已记录控件，尚未保存。请完成其他标定后保存。','neutral');$('#pick-status').textContent='已记录这个控件（尚未保存）。请继续标定其他控件，最后勾选第四步并保存。';await inspectCurrent(false);}}catch(e){clearInterval(pickTimer);pickTimer=null;if(current())connectionFeedback(e.message,true);}},1200);
   }catch(e){connectionFeedback(e.message,true);}
  });
  if(p.browser_open)inspectCurrent(false);
@@ -481,7 +525,10 @@ async function openConnection(pid,{configure=true}={}){
   if(isCurrentForm())connectionFeedback(result.message,Boolean(result.connection?.navigation_error));
   const platform=data.platforms.find(p=>p.id===pid);
   if(result.connection){platform.connection=result.connection;platform.browser_open=result.connection.open;if(isCurrentForm()){activeForm._inspection=null;refreshCalibrationStatus();}}
-  if(!configure)toast('请在专用窗口完成验证。');
+  if(!configure){
+   const hold=platformVerificationHold(pid);
+   toast(result.connection?.navigation_error||!hold?result.message:platformHoldReason(hold));
+  }
  }catch(error){if(isCurrentForm())connectionFeedback(error.message,true);toast(error.message);}
  finally{
   connectingPlatforms.delete(pid);
@@ -492,25 +539,36 @@ async function openConnection(pid,{configure=true}={}){
 }
 
 async function resumePlatformVerification(pid){
- if(checkingVerification.has(pid)||!platformVerificationHold(pid))return;
+ if(checkingVerification.has(pid)||connectingPlatforms.has(pid)||!platformVerificationHold(pid))return;
  checkingVerification.add(pid);
  const updateButtons=()=>{
   const checking=checkingVerification.has(pid);
   document.querySelectorAll(`[data-resume-verification="${pid}"]`).forEach(button=>{
    button.disabled=checking;button.textContent=checking?'正在检查…':'检查并继续';
+   const open=button.parentElement.querySelector('[data-open-verification-window]');
+   if(open)open.disabled=checking;
   });
  };
  updateButtons();
  try{
   const result=await post('/api/platforms/'+encodeURIComponent(pid)+'/verification-resume');
-  toast(result.message||'验证检查完成，此平台的网页队列已恢复。');
   await load();
- }catch(error){toast(error.message);}
+  let message=result.message||'平台检查已完成。';
+  if(result.resumed&&result.web_dispatch_paused===undefined&&(data.queue?.web_dispatch_paused||data.settings.paused)){
+   message='平台检查通过。'+(data.queue?.web_dispatch_paused?'网页任务仍暂停。':'')+(data.settings.paused?'总队列仍暂停。':'');
+  }
+  showDispatchResult(message);
+  toast(message);
+ }catch(error){
+  showDispatchResult('检查未通过。'+error.message);
+  toast(error.message);
+  await load();
+ }
  finally{checkingVerification.delete(pid);updateButtons();}
 }
 
 async function taskModal(tid){const requestId=++taskModalRequest,previousRevision=modalRevision;pendingTaskModal=requestId;let t;try{t=await api('/api/tasks/'+tid);}catch(e){if(pendingTaskModal===requestId)pendingTaskModal=null;throw e;}if(requestId!==taskModalRequest||previousRevision!==modalRevision){if(pendingTaskModal===requestId)pendingTaskModal=null;return;}showModal((data.platforms.find(p=>p.id===t.platform)?.name||t.platform)+' · 任务记录',`<h3 class="task-detail-question">${esc(t.keyword || '任务问题')}</h3><p class="task-detail-meta"><b id="task-detail-status">${esc(taskStatusLabel(t))}</b> · ${channelLabel(t.channel)} · ${t.mode==='visibility'?'搜索检查':'资料研读'}</p><p>${esc(taskWaitDescription(t)||t.note)}</p>${(heldWebTask(t)||stoppedForVerification(t))?`<p><button class="btn small" type="button" data-open-verification-window="${esc(t.platform)}">切换到专用窗口</button>
-  ${platformVerificationHold(t.platform)?'<a class="text-link" href="#platforms" id="task-verification-platform">查看平台队列 →</a>':''}</p>`:''}${t.status==='waiting_setup'&&taskWaitDescription(t)?`<details><summary>上次阻塞原因（历史记录）</summary><p>${esc(t.note?.replace('。；','。'))}</p></details>`:''}<details><summary>查看提示词快照</summary><pre class="prompt-box" id="task-prompt-text" tabindex="0">${esc(t.prompt)}</pre><div class="task-copy-actions"><button class="btn small" type="button" id="task-copy-prompt" ${t.prompt?.trim()?'':'disabled'}>复制提示词</button><span id="task-copy-prompt-feedback" class="task-copy-feedback" role="status"></span></div></details><div class="task-evidence-head"><label class="field-label" for="task-answer">平台回答</label><button class="btn small" type="button" id="task-copy-answer" disabled>复制回答</button></div><p id="task-copy-answer-feedback" class="task-copy-feedback" role="status"></p><textarea id="task-answer" rows="10" maxlength="100000" aria-describedby="task-answer-feedback" placeholder="先自动采集回答，或从原对话粘贴完整回答">${esc(t.answer)}</textarea><p id="task-answer-feedback" class="record-answer-feedback" role="status" aria-live="polite"></p>${t.screenshot?`<a class="screenshot-link" href="/api/screenshots/${t.screenshot}" target="_blank" rel="noopener">查看本机截图 ↗</a>`:''}<div class="form-footer">${t.channel==='web'&&['sent','needs_review','completed'].includes(t.status)?'<button class="btn primary" id="review-answer">人工修正并保存</button>':''}${t.status==='waiting_setup'&&!heldWebTask(t)?'<button class="btn primary" id="retry-task">配置完成，重新排队</button>':''}${['queued','waiting_setup'].includes(t.status)?'<button class="btn danger" id="cancel-task">取消任务</button>':''}${!['queued','running'].includes(t.status)?`<button class="btn danger" type="button" data-delete-record="${t.id}">删除记录</button>`:''}</div><p>正常回答会自动校验问题对应与生成结束状态；异常采集可在此修正。自动校验不验证回答事实或推荐排名。</p>`);
+  ${platformVerificationHold(t.platform)?'<a class="text-link" href="#platforms" id="task-verification-platform">查看平台队列 →</a>':''}</p>`:''}${t.status==='waiting_setup'&&taskWaitDescription(t)?`<details><summary>上次阻塞原因（历史记录）</summary><p>${esc(t.note?.replace('。；','。'))}</p></details>`:''}<details><summary>查看提示词快照</summary><pre class="prompt-box" id="task-prompt-text" tabindex="0">${esc(t.prompt)}</pre><div class="task-copy-actions"><button class="btn small" type="button" id="task-copy-prompt" ${t.prompt?.trim()?'':'disabled'}>复制提示词</button><span id="task-copy-prompt-feedback" class="task-copy-feedback" role="status"></span></div></details><div class="task-evidence-head"><label class="field-label" for="task-answer">平台回答</label><button class="btn small" type="button" id="task-copy-answer" disabled>复制回答</button></div><p id="task-copy-answer-feedback" class="task-copy-feedback" role="status"></p><textarea id="task-answer" rows="10" maxlength="100000" aria-describedby="task-answer-feedback" placeholder="先自动采集回答，或从原对话粘贴完整回答">${esc(t.answer)}</textarea><p id="task-answer-feedback" class="record-answer-feedback" role="status" aria-live="polite"></p>${t.screenshot?`<a class="screenshot-link" href="/api/screenshots/${t.screenshot}" target="_blank" rel="noopener">查看本机截图 ↗</a>`:''}<div class="form-footer">${t.channel==='web'&&['sent','needs_review','completed'].includes(t.status)?'<button class="btn primary" id="review-answer">人工修正并保存</button>':''}${t.status==='waiting_setup'&&!heldWebTask(t)?`<button class="btn primary" id="retry-task">${needsDraftReview(t)?'已核对未发送，重新排队':'配置完成，重新排队'}</button>`:''}${['queued','waiting_setup'].includes(t.status)?'<button class="btn danger" id="cancel-task">取消任务</button>':''}${!['queued','running'].includes(t.status)?`<button class="btn danger" type="button" data-delete-record="${t.id}">删除记录</button>`:''}</div><p>正常回答会自动校验问题对应与生成结束状态；异常采集可在此修正。自动校验不验证回答事实或推荐排名。</p>`);
  const dialog=$('#modal'),answerField=$('#task-answer'),answerFeedback=$('#task-answer-feedback'),currentRevision=modalRevision;
  const current=()=>dialog.open&&modalRevision===currentRevision&&answerField.isConnected&&$('#task-answer')===answerField;
  const canNavigate=()=>current()&&pendingTaskModal===null;
@@ -578,7 +636,7 @@ async function taskModal(tid){const requestId=++taskModalRequest,previousRevisio
   catch(e){if(current())feedback(e.message,'error');}
   finally{if(current())reviewButton.textContent='人工修正并保存';setAnswerBusy(false);}
  };}syncReview();
- if($('#retry-task'))$('#retry-task').onclick=async()=>{try{await post('/api/tasks/'+tid+'/retry');$('#modal').close();await load();}catch(e){toast(e.message);}};
+ if($('#retry-task'))$('#retry-task').onclick=async()=>{try{await post('/api/tasks/'+tid+'/retry',needsDraftReview(t)?{confirmed_unsent:true}:{});$('#modal').close();await load();}catch(e){toast(e.message);}};
  if($('#cancel-task'))$('#cancel-task').onclick=async()=>{try{await post('/api/tasks/'+tid+'/cancel');$('#modal').close();await load();}catch(e){toast(e.message);}};
 }
 document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;try{

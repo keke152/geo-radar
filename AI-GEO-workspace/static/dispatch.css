@@ -4,8 +4,21 @@
  border-radius:8px; padding:12px 16px; font-size:13px; line-height:1.65;
 }
 #platforms .dispatch-notice {margin:0 0 14px;}
+#toast {transition-property:opacity;}
+@media (max-width: 760px) {
+ #toast {left:50%;width:max-content;max-width:calc(100vw - 32px);box-sizing:border-box;overflow-wrap:anywhere;}
+}
 #platforms #dispatch-guide span {flex:1 1 300px;}
 #platforms #dispatch-outcome {border-left:3px solid #7cb7f5;}
+#platforms .platform-card {min-width:0;}
+#platforms .platform-top {flex-wrap:wrap;gap:8px 12px;}
+#platforms .platform-top .pill {margin-left:auto;}
+#platforms .hold-summary {
+ display:flex;flex-wrap:wrap;gap:4px 14px;margin:0 0 14px;
+ color:#b5c9e1;font-size:12px;font-variant-numeric:tabular-nums;
+}
+#platforms .platform-card .row-actions {flex-wrap:wrap;}
+#platforms .platform-card .row-actions > button {flex:1 1 auto;white-space:nowrap;}
 .snapshot-plan .plan-progress {margin:9px 0;}
 .snapshot-plan .plan-progress span {flex:1 1 100%;font-variant-numeric:tabular-nums;}
 #platform-schedule-migration .text-link, .dispatch-notice .text-link {white-space:nowrap;}

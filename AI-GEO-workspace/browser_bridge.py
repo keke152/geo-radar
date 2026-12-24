@@ -494,6 +494,7 @@ class BrowserBridge:
    page=self.current_page(pid)
    if page is None or page.is_closed():raise NeedsSetup('请先打开该平台的专用浏览器，并由本人完成登录')
    if not config['ready']:raise NeedsSetup('请先标定输入框、发送按钮，并确认平台已校准')
+   filled=False
    step='检查输入框与未发送草稿'
    try:
     await self._ensure_interactable_window(pid,page)
@@ -539,13 +540,17 @@ class BrowserBridge:
      if attempt<15:await asyncio.sleep(.25)
     if not composer:raise NeedsSetup('新对话或可编辑输入框尚未就绪，可能需要登录、完成验证码或重新识别；本次尚未发送问题')
     step='读取原会话与填写问题'
+    baseline=await self.response_snapshot(pid,config,prompt)
+    # The conversation read may take time. Recheck the editor immediately before fill.
     ready=await self.inspect(pid,config)
     if ready.get('needs_user_action'):raise page_block(ready)
     if empty_home and (doubao_chat_route(page.url)!='home' or not ready.get('fresh_chat_ready')):
      raise NeedsSetup('豆包页面已离开空白新对话，请重新检查；本次尚未发送问题。')
     if ready.get('composer_empty') is False:raise preparation_block('composer_draft','准备期间输入框出现了未发送草稿，请先在专用窗口处理。')
-    baseline=await self.response_snapshot(pid,config,prompt)
+    if ready.get('composer_empty') is not True or ready.get('generation_active'):
+     raise NeedsSetup('未能确认输入框为空且回答已结束，已停止填写。')
     await composer.fill(prompt,timeout=10000)
+    filled=True
     old_text='';old_count=0
     if config['reply_selector']:
      try:
@@ -560,20 +565,27 @@ class BrowserBridge:
     elif config['send_button']:
      checked=await self.inspect(pid,config)
      if checked.get('needs_user_action'):raise page_block(checked)
-     if not checked['send_found']:raise NeedsSetup(checked['controls']['send_button']['message'])
+     if not checked['send_found']:raise preparation_block('composer_draft','问题已填入，未找到发送按钮。请先核对专用窗口。')
      button=await self.first_visible(page,checked['controls']['send_button'].get('selector') or config['send_button'])
-     if button is None or not await button.is_enabled():raise NeedsSetup('发送按钮不可用，请检查登录/额度或重新识别；本次尚未发送问题')
+     if button is None or not await button.is_enabled():raise preparation_block('composer_draft','问题已填入，发送按钮不可用。请先核对专用窗口。')
     elif config['send_key'] not in ('Enter','Control+Enter'):raise NeedsSetup('尚未标定发送按钮或指定发送快捷键')
     elif pid=='qwen':
      checked=await self.page_guard(pid,page,config)
      if checked['needs_user_action']:raise page_block(checked)
-   except NeedsSetup:raise
+   except NeedsSetup as exc:
+    # Once filled, a person may submit the draft while the platform is held.
+    if filled:exc.draft_filled=True
+    raise
    except Exception as exc:
     if step=='打开新对话' and type(exc).__name__=='TimeoutError':
      try:guard=await self.page_guard(pid,page,config)
      except Exception:guard={}
      if guard.get('needs_user_action'):raise page_block(guard) from exc
      raise preparation_block('new_chat_blocked','打开新对话操作超时，请检查专用窗口中的弹窗、遮挡或已失效的入口。') from exc
+    if filled:
+     error=preparation_block('composer_draft','问题已填入，发送控件检查未完成。请先核对专用窗口。')
+     error.draft_filled=True
+     raise error from exc
     raise preparation_failure(step,exc) from exc
    # The engine can distinguish a preparation failure from an action whose
    # effect may already have reached the platform. No action below is retried.

@@ -155,6 +155,72 @@ class RotatingScheduleTests(unittest.TestCase):
             [(row['platform'], row['keyword']) for row in second],
         )
 
+    def test_company_bank_can_cover_a_month_with_unambiguous_keys(self):
+        from schedule_question_bank import brand_source_candidates, brand_source_pattern
+        from config import DEFAULT_PROFILE
+        from domain import name_present
+        keys, texts, sizes = set(), set(), Counter()
+        for category, intent, text in brand_source_candidates('益森日纪'):
+            self.assertNotIn(intent, keys)
+            self.assertNotIn(planner.normalize(text), texts)
+            self.assertLessEqual(len(text), 160)
+            self.assertFalse(name_present(text, [DEFAULT_PROFILE['company_name'], *DEFAULT_PROFILE['aliases']]))
+            if category != 'operator':
+                self.assertEqual(brand_source_pattern('brand:' + intent)[0], category)
+            keys.add(intent)
+            texts.add(planner.normalize(text))
+            sizes[category] += 1
+        self.assertGreaterEqual(sizes['company'] + sizes['operator'], 30 * 90)
+        self.assertGreaterEqual(sizes['brand'], 30 * 60)
+
+    def test_company_checks_follow_the_saved_plan_without_leaking_the_answer(self):
+        from config import DEFAULT_PROFILE
+        from domain import name_present
+        set_meta('profile', DEFAULT_PROFILE)
+        counts = dict.fromkeys(('doubao', 'deepseek', 'qwen', 'yuanbao', 'zhihu'), 30)
+        sid = self.save(sample_questions(counts), rotation={'topic': '益森日纪'})
+        seen, used = set(), set()
+        for offset in range(2):
+            instant = START + timedelta(days=offset)
+            preview = planner.preview_next_rotation(sid, current=instant)
+            self.assertEqual(preview, planner.preview_next_rotation(sid, current=instant))
+            self.tick(instant)
+            rows = self.batch_tasks(sid, preview['day'])
+            self.assertEqual(preview['items'], [{'platform': r['platform'], 'text': r['keyword']} for r in rows])
+            self.assertEqual(Counter(r['platform'] for r in rows), counts)
+            focused = Counter()
+            for row in rows:
+                metrics = json.loads(row['metrics'])
+                self.assertEqual(metrics['goal'], 'source_audit')
+                self.assertTrue(metrics['brand_hint'])
+                self.assertIn('益森日纪', row['keyword'])
+                self.assertFalse(name_present(row['prompt'], [DEFAULT_PROFILE['company_name'], *DEFAULT_PROFILE['aliases']]))
+                if metrics['schedule_category'] in ('operator', 'company'):
+                    focused[row['platform']] += 1
+                self.assertNotIn(metrics['schedule_intent'], used)
+                self.assertNotIn(planner.normalize(row['keyword']), seen)
+                used.add(metrics['schedule_intent'])
+                seen.add(planner.normalize(row['keyword']))
+            self.assertEqual(focused, dict.fromkeys(counts, 18))
+
+    def test_company_checks_are_scoped_and_respect_history_across_brand_aliases(self):
+        from config import DEFAULT_PROFILE
+        entries = sample_questions({'doubao': 5})
+        def plan(topic, profile=DEFAULT_PROFILE, **kwargs):
+            return planner.generate_schedule_questions(topic, entries, '2026-12-20', profile=profile, **kwargs)
+        with patch('schedule_question_bank.brand_source_candidates', side_effect=AssertionError):
+            plan('益森日纪', {**DEFAULT_PROFILE, 'company_name': '其他公司'})
+            plan('益森日纪经销合作')
+            plan('其他选题')
+            planner.generate_schedule_questions('益生菌食品', [{'platform': 'doubao', 'goal': 'discovery'}],
+                                                '2026-12-20', profile=DEFAULT_PROFILE)
+        first = plan('益森日纪')
+        keys = {r['intent_key'] for r in first}
+        again = plan(DEFAULT_PROFILE['brand_name'], used_intents=keys)
+        self.assertTrue(keys.isdisjoint(r['intent_key'] for r in again))
+        history = [('qwen', r['text'] + '！') for r in first]
+        self.assertTrue(keys.isdisjoint(r['intent_key'] for r in plan('益森日纪', history=history)))
+
     def test_full_daily_plan_rotates_distinct_intents_across_categories_and_platforms(self):
         platforms = ('doubao', 'deepseek', 'qwen', 'yuanbao', 'zhihu')
         counts = dict.fromkeys(platforms, 30)

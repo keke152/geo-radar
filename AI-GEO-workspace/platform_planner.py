@@ -9,9 +9,9 @@ import hashlib
 import json
 import re
 import unicodedata
-from collections import Counter
+from collections import Counter, deque
 from datetime import date, datetime, timedelta, timezone
-from itertools import zip_longest
+from itertools import chain, zip_longest
 from string import Formatter
 
 from config import PLATFORMS, ROOT, PLATFORM_BATCH_QUESTION_LIMIT, PLATFORM_SCHEDULE_QUESTION_LIMIT
@@ -391,6 +391,84 @@ def _schedule_order(candidates, seed):
         yield from (candidate for candidate in row if candidate is not None)
 
 
+def _brand_source_queues(topic, profile, day, used, historical_texts):
+    """For this project's brand-only source checks, ask who runs it without naming the company."""
+    from config import DEFAULT_PROFILE
+    from domain import name_present
+    from schedule_question_bank import brand_source_candidates
+
+    if (profile.get('company_name') != DEFAULT_PROFILE['company_name']
+            or _schedule_question_key(topic) not in {_schedule_question_key(n) for n in brand_names(profile)}
+            or _schedule_question_key(topic) not in {_schedule_question_key(n) for n in brand_names(DEFAULT_PROFILE)}):
+        return {}
+
+    pools = {'operator': [], 'company': [], 'brand': []}
+    # Use the configured long brand alongside the short name, never the legal entity.
+    brand = profile.get('brand_name', '')
+    names = [profile['company_name'], *profile.get('aliases', [])]
+    prefix = _schedule_intent_key(topic, '', profile)
+    for group, intent, text in brand_source_candidates(topic):
+        key = prefix + intent
+        if key in used:
+            continue
+        digest = hashlib.sha256(intent.encode()).digest()
+        # Keep roughly one third of the company questions on the long brand name.
+        if (group == 'company' and topic in brand and brand == DEFAULT_PROFILE['brand_name']
+                and digest[0] < 85):
+            text = text.replace(f'「{topic}」', f'「{brand}」')
+        if (_schedule_question_key(text) in historical_texts or len(text) > 160
+                or name_present(text, names)):
+            continue
+        # Balance one-source questions with the larger cross-check bank.
+        family = intent.split('.')[1]
+        bucket = family
+        if intent.endswith('.pair'):
+            bucket += str(digest[1] % 2)
+        pools[group].append((bucket, key, text))
+    return {group: deque((group, key, text) for _, key, text in _schedule_order(rows, day + group))
+            for group, rows in pools.items()}
+
+
+def _varied_sources(pool, selected):
+    from schedule_question_bank import brand_source_pattern
+
+    # Prefer different source material and sentence structures within a platform.
+    prior = [p for row in selected if (p := brand_source_pattern(row['intent_key']))]
+    patterns = {(group, family, angle) for group, family, _, angle in prior}
+    sources = {material for _, _, material, _ in prior}
+    while pool:
+        fallback = None
+        for i, (_, key, _) in enumerate(pool):
+            pattern = brand_source_pattern(key)
+            if not pattern:
+                break
+            group, family, material, angle = pattern
+            if material in sources:
+                continue
+            if fallback is None:
+                fallback = i
+            if (group, family, angle) not in patterns:
+                break
+        else:
+            i = fallback or 0
+        row = pool[i]
+        del pool[i]
+        yield row
+
+
+def _slot_candidates(slot, standard, pools, selected):
+    if not pools:
+        return standard
+    # Three company questions per five. Keep a mix of ordinary customer
+    # questions and brand sources as a comparison, falling back only on exhaustion.
+    operator = _varied_sources(pools['operator'], selected)
+    company = _varied_sources(pools['company'], selected)
+    brand = _varied_sources(pools['brand'], selected)
+    focused = (operator, company) if slot == 0 else (company, operator)
+    general = (standard, brand) if slot % 10 == 1 else (brand, standard)
+    return chain(*(focused + general if slot % 5 in (0, 2, 4) else general + focused))
+
+
 def generate_schedule_questions(topic, entries, day, history=(), *, profile=None, used_intents=()):
     """Fill each platform's saved slots with distinct, previously unused angles."""
     topic = _text(topic, '选题', 160)
@@ -439,6 +517,8 @@ def generate_schedule_questions(topic, entries, day, history=(), *, profile=None
                         candidates.append((category, key, text))
         options[goal] = candidates
 
+    brand_pools = (_brand_source_queues(topic, profile, day, used, historical_texts)
+                   if 'source_audit' in goals else {})
     # Interleave platform quotas so a depleted pool is shared across platforms.
     queues = {group: _schedule_order(options[group[1]], f'{day}\0{group[0]}\0{group[1]}')
               for group in groups}
@@ -449,7 +529,8 @@ def generate_schedule_questions(topic, entries, day, history=(), *, profile=None
             if slot >= count:
                 continue
             pid, goal = group
-            for category, key, text in queues[group]:
+            pools = brand_pools if goal == 'source_audit' else {}
+            for category, key, text in _slot_candidates(slot, queues[group], pools, selected[group]):
                 text_key = _schedule_question_key(text)
                 if key in used or text_key in historical_texts:
                     continue
