@@ -200,6 +200,10 @@
     justify-self: start;
   }
 
+  .keyword-mentions-controls:has(#keyword-mentions-today:not([hidden])) label:first-child {
+    grid-column: 1 / -1;
+  }
+
   .keyword-mentions .keyword-mentions-table table,
   .keyword-mentions .keyword-mentions-table tbody {
     display: block;

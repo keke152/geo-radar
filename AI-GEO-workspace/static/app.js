@@ -287,6 +287,8 @@ function renderPlatformCard(p){
   <p class="platform-hint">${held?holdHint:p.api?'网页与API回答分别记录，不混同App搜索表现。':'当前仅保留网页，不以其他模型API替代。'}</p></article>`;
 }
 function render(){
+ // A sleeping computer can miss the midnight timer without losing window focus.
+ window.WorkspaceDay?.check();
  const modeBanner=$('#geo-server-mode');
  if(modeBanner){
   const label={api:'服务器 · 仅 API 执行',web:'服务器 · 网页与 API',preview:'服务器预览 · 只读'}[data.server_mode];

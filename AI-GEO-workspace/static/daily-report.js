@@ -16,7 +16,10 @@
  const notes=()=>({work:work.value,next_steps:next.value});
  const same=(a,b)=>a.work===b.work&&a.next_steps===b.next_steps;
  const notesOf=value=>({work:typeof value?.work==='string'?value.work:'',next_steps:typeof value?.next_steps==='string'?value.next_steps:''});
- const today=()=>{const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());return ['year','month','day'].map(type=>parts.find(part=>part.type===type).value).join('-');};
+ const today=window.WorkspaceDay.today;
+ const resetDay=window.WorkspaceDay.bind(dayInput,get('today'),()=>{
+  if(dialog.open&&!isStale())load();
+ });
  const validDay=value=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number(value.slice(0,4))>0&&!Number.isNaN(Date.parse(value+'T00:00:00Z'))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
  const storageKey=()=>window.WorkspaceProjects?.storageKey('geo-daily-report-drafts-v1')||'geo-daily-report-drafts-v1:default';
  function setStatus(message,kind=''){status.textContent=message;status.dataset.kind=kind;}
@@ -161,14 +164,14 @@
    await window.WorkspaceProjects?.ensureReady();
    window.WorkspaceProjects?.assertCurrent();
    loadDrafts();
-   if(!dayInput.value)dayInput.value=today();
+   resetDay();
    if(!dialog.open)dialog.showModal();
    load();
   }catch(cause){
    if(typeof toast==='function')toast(cause.message);
   }
  });
- get('close').onclick=()=>dialog.close();get('refresh').onclick=()=>load();dayInput.addEventListener('change',()=>load());
+ get('close').onclick=()=>dialog.close();get('refresh').onclick=()=>load();
  form.addEventListener('submit',event=>event.preventDefault());
  dialog.addEventListener('beforetoggle',event=>{if(event.newState==='closed'){remember();ticket++;}});
  for(const input of [work,next])input.addEventListener('input',()=>{remember();sync();setStatus(storageAvailable?'补充内容尚未保存；已暂存本标签页。':'补充内容尚未保存，本机临时存储不可用，请使用「保存草稿」。','unsaved');});

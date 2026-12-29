@@ -75,6 +75,8 @@ class DailyReportChecks(unittest.TestCase):
         self.forbidden_writes = []
         self.page_errors = []
         self.reads = []
+        self.keyword_reads = []
+        self.prompt_reads = []
         self.writes = []
         self.hold_read_day = None
         self.pending_read = None
@@ -148,6 +150,15 @@ class DailyReportChecks(unittest.TestCase):
             route.fulfill(json=fixture, headers=headers)
         elif parsed.path == '/api/insights':
             route.fulfill(json=report_fixture(params), headers=headers)
+        elif parsed.path == '/api/keyword-mentions':
+            self.keyword_reads.append(params)
+            route.fulfill(json={'date': params.get('date'), 'samples': 7 if params.get('date') == TODAY else 0,
+                                'items': [], 'terms': {'custom': [], 'defaults': []}}, headers=headers)
+        elif parsed.path == '/api/keyword-mentions/prompts':
+            self.prompt_reads.append(params)
+            route.fulfill(json={'items': [], 'page': 1, 'pages': 1, 'total': 0}, headers=headers)
+        elif parsed.path == '/api/platform-keywords':
+            route.fulfill(json={'items': [], 'legacy_items': [], 'count': 0}, headers=headers)
         elif parsed.path == '/api/platform-strategies':
             route.fulfill(json={'items': []}, headers=headers)
         elif parsed.path == '/api/tasks':
@@ -213,6 +224,109 @@ class DailyReportChecks(unittest.TestCase):
             self.page.locator('.daily-report-body').evaluate('el=>el.scrollTop=0')
             SCREENSHOT_PATH.parent.mkdir(parents=True, exist_ok=True)
             self.page.screenshot(path=str(SCREENSHOT_PATH), animations='disabled')
+
+    def test_reopening_returns_to_today_without_losing_a_historical_draft(self):
+        self.select_day(YESTERDAY)
+        self.page.locator('#daily-report-work').fill('昨日未完成的草稿')
+        self.close_reopen()
+        self.assertEqual(self.page.locator('#daily-report-date').input_value(), TODAY)
+        self.assertEqual(self.reads[-1], TODAY)
+        self.select_day(YESTERDAY)
+        self.assertEqual(self.page.locator('#daily-report-work').input_value(), '昨日未完成的草稿')
+        self.page.locator('#daily-report-today').click()
+        self.wait_day(TODAY)
+        self.assertEqual(self.writes, [])
+
+    def next_day(self):
+        # Still Nov 24 in UTC, already Nov 25 in Beijing.
+        self.page.clock.set_fixed_time(datetime(2026, 11, 24, 16, 1, tzinfo=timezone.utc))
+        self.page.evaluate("window.dispatchEvent(new Event('focus'))")
+
+    def test_resume_after_several_days_without_focus_uses_latest_day_once(self):
+        self.page.clock.set_fixed_time(datetime(2026, 11, 27, 16, 5, tzinfo=timezone.utc))
+        self.page.evaluate("render(); render();")
+        self.wait_day('2026-11-28')
+        self.assertEqual(self.reads, [TODAY, '2026-11-28'])
+
+    def test_report_follows_beijing_midnight_and_keeps_old_notes_separate(self):
+        self.page.locator('#daily-report-work').fill('跨日草稿')
+        self.next_day()
+        self.wait_day('2026-11-25')
+        self.assertEqual(self.page.locator('#daily-report-work').input_value(), '')
+        self.assertIn('今日铺设数据 0 条', self.compact_lines()[0])
+        self.select_day(TODAY)
+        self.assertEqual(self.page.locator('#daily-report-work').input_value(), '跨日草稿')
+        self.assertEqual(self.writes, [])
+
+    def open_keywords(self):
+        self.page.locator('#daily-report-close').click()
+        self.page.locator('[data-view=keywords]').click()
+        self.wait_keyword_day(TODAY)
+
+    def wait_keyword_day(self, day):
+        self.page.wait_for_function("""day=>document.querySelector('#keyword-mentions-date').value===day &&
+            !document.querySelector('#keyword-day-copy').disabled &&
+            document.querySelector('#keyword-day-preview').textContent.includes(day)""", arg=day)
+        self.assertEqual(self.keyword_reads[-1]['date'], day)
+        href = self.page.locator('#keyword-mentions-export').get_attribute('href')
+        self.assertEqual(parse_qs(urlsplit(href).query)['date'], [day])
+
+    def test_visible_keywords_cross_midnight_without_a_click_or_focus_event(self):
+        with self.browser.new_context(locale='zh-CN', timezone_id='America/Los_Angeles') as context:
+            context.route('**/*', self.route)
+            page = context.new_page()
+            page.on('pageerror', lambda error: self.page_errors.append(str(error)))
+            page.set_default_timeout(5000)
+            page.clock.install(time=datetime(2026, 11, 24, 15, 59, 45, tzinfo=timezone.utc))
+            page.goto(ORIGIN + '/#keywords')
+            page.wait_for_function("document.querySelector('#keyword-day-preview').textContent.includes('2026-11-24')")
+            page.clock.fast_forward(16000)
+            page.wait_for_function("document.querySelector('#keyword-day-preview').textContent.includes('2026-11-25')")
+            self.assertEqual(page.locator('#keyword-mentions-date').input_value(), '2026-11-25')
+            self.assertEqual([request['date'] for request in self.keyword_reads], [TODAY, '2026-11-25'])
+
+    def test_keyword_rollover_refreshes_summary_prompts_csv_and_platform(self):
+        self.open_keywords()
+        self.page.locator('#keyword-mentions-platform').select_option('doubao')
+        self.wait_keyword_day(TODAY)
+        self.next_day()
+        self.wait_keyword_day('2026-11-25')
+        self.assertEqual(self.keyword_reads[-1]['platform'], 'doubao')
+        self.assertIn('暂无已核对回答', self.page.locator('#keyword-day-preview').inner_text())
+        self.page.locator('#keyword-day-view-prompts').click()
+        self.page.wait_for_function("document.querySelector('[data-prompt-status]').textContent.includes('没有任务记录')")
+        self.assertEqual(self.prompt_reads[-1]['date'], '2026-11-25')
+        self.assertEqual(self.prompt_reads[-1]['platform'], 'doubao')
+
+    def test_manual_date_persists_on_focus_but_resets_on_reentry(self):
+        self.select_day(YESTERDAY)
+        self.next_day()
+        self.wait_day(YESTERDAY)
+        self.page.locator('#daily-report-close').click()
+        self.page.locator('[data-view=keywords]').click()
+        self.wait_keyword_day('2026-11-25')
+        self.page.locator('#keyword-mentions-date').fill(YESTERDAY)
+        self.wait_keyword_day(YESTERDAY)
+        self.page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        self.wait_keyword_day(YESTERDAY)
+        self.page.locator('#keyword-mentions-today').click()
+        self.wait_keyword_day('2026-11-25')
+        self.page.locator('#keyword-mentions-date').fill(YESTERDAY)
+        self.wait_keyword_day(YESTERDAY)
+        self.page.locator('[data-view=insights]').click()
+        self.page.locator('[data-view=keywords]').click()
+        self.wait_keyword_day('2026-11-25')
+
+    def test_keyword_rolling_range_survives_midnight_and_day_mode_returns_to_today(self):
+        self.open_keywords()
+        days = self.page.locator('#keyword-mentions-days')
+        days.select_option('7')
+        self.page.wait_for_function("document.querySelector('#keyword-mentions-export').href.includes('days=7')")
+        self.next_day()
+        self.assertEqual(days.input_value(), '7')
+        self.assertNotIn('date', self.keyword_reads[-1])
+        days.select_option('day')
+        self.wait_keyword_day('2026-11-25')
 
     def test_date_change_updates_counts_and_empty_day_retains_note_editor(self):
         self.select_day(YESTERDAY)

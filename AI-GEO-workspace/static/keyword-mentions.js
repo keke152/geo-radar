@@ -24,9 +24,6 @@
   const saveButton = node('keyword-mentions-save');
   const saveStatus = node('keyword-mentions-save-status');
   const percentage = new Intl.NumberFormat('zh-CN', {style: 'percent', maximumFractionDigits: 1});
-  const beijingDate = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
-  });
   const isDaily = () => days.value === 'day';
   const projectStale = () => Boolean(window.WorkspaceProjects?.state.stale || window.WorkspaceProjects?.state.switching);
 
@@ -167,9 +164,13 @@
     }
   }
 
-  date.value = beijingDate.format(new Date());
-  date.addEventListener('change', refresh);
-  days.addEventListener('change', refresh);
+  const resetDay = window.WorkspaceDay.bind(date, node('keyword-mentions-today'), () => {
+    if (!projectStale()) refresh();
+  });
+  days.addEventListener('change', () => {
+    resetDay();
+    refresh();
+  });
   copyButton.addEventListener('click', async () => {
     if (!currentSummary || projectStale()) return;
     const ticket = requestId;
@@ -230,7 +231,10 @@
   const onView = window.onWorkspaceView;
   window.onWorkspaceView = name => {
     onView?.(name);
-    if (name === 'keywords') refresh();
+    if (name === 'keywords') {
+      resetDay();
+      refresh();
+    }
   };
   const onRender = window.renderImprovements;
   window.renderImprovements = () => {
