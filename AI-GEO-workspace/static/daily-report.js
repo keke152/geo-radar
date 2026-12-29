@@ -4,7 +4,7 @@
  if(!dialog)return;
  const get=id=>document.getElementById('daily-report-'+id);
  const form=get('notes'),dayInput=get('date'),work=get('work'),next=get('next'),copy=get('copy'),save=get('save'),status=get('status'),preview=get('preview');
- const activityFields=[['created','当日创建'],['sent','当日发送'],['reviewed','当日回答已核对'],['waiting_setup','相关任务待配置'],['answer_unconfirmed','相关回答待确认']];
+ const activityFields=[['created','当日创建'],['sent','当日发送'],['reviewed','已核对回答'],['waiting_setup','待配置任务'],['answer_unconfirmed','待确认回答']];
  const visibilityFields=[['samples','计入样本'],['brand_mentions','提及品牌'],['company_mentions','提及企业'],['official_links','出现官网链接']];
  const platformNames={doubao:'豆包',deepseek:'DeepSeek',kimi:'Kimi',qwen:'千问',yuanbao:'腾讯元宝',zhihu:'知乎直答'};
  const numberFormat=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:1});
@@ -108,10 +108,90 @@
   for(const item of value.platforms)for(const key of ['created','sent','reviewed','samples','brand_mentions'])if(!Number.isSafeInteger(item[key])||item[key]<0)throw Error('平台明细计数异常，请重试。');
   return {...value,notes:notesOf(value.notes)};
  }
+ // Count answers, but show each question only once across platforms.
+ const jointPanel=get('joint'),jointCopy=get('joint-copy'),jointText=get('joint-text');
+ const jointList=get('joint-list'),jointStatus=get('joint-status');
+ function renderJoint(){
+  const joint=report.joint_mentions;
+  jointPanel.hidden=!joint;
+  if(!joint)return;
+  const {answers,full_name_answers:full,unique_questions:count,examples}=joint;
+  const samples=report.visibility.samples;
+  get('joint-rate').textContent=samples?answers+' 条 · '+percent(answers,samples):'暂无已核对回答';
+  get('joint-info').textContent=answers
+   ?'其中 '+full+' 条含企业全称，'+(answers-full)+' 条仅含简称或别名。'+
+    (count?'共 '+count+' 个不同问题'+(count>examples.length?'，展示最近 '+examples.length+' 个。':'。'):'未保存对应问题。')
+   :samples?'当天没有回答同时提及品牌和企业。':'当天暂无已核对回答，暂不计算占比。';
+  jointCopy.hidden=!examples.length;
+  jointCopy.disabled=!examples.length||isStale();
+  jointCopy.textContent='复制 '+examples.length+' 个问题';
+  jointList.innerHTML=examples.map((item,index)=>{
+   const hint=item.company_in_prompt===null?'无提示词记录':item.company_in_prompt?'提示词已写企业名':'提示词未写企业名';
+   return `<li><div class="daily-joint-row"><div><span>${esc(item.title)}</span>
+    <small>${esc(platformName(item.platform))} · ${item.channel==='api'?'API':'网页'} · ${item.company_full_name?'企业全称':'简称或别名'} · ${hint}</small></div>
+    <button type="button" class="btn small" aria-expanded="false" aria-controls="joint-answer-${index}" data-answer-index="${index}">查看原回答</button></div>
+    <div id="joint-answer-${index}" class="daily-joint-answer" hidden tabindex="0"></div></li>`;
+  }).join('');
+ }
+ jointList.addEventListener('click',async event=>{
+  const button=event.target.closest('[data-answer-index]');
+  if(!button||button.disabled||!report||isStale())return;
+  const item=report.joint_mentions.examples[Number(button.dataset.answerIndex)];
+  const box=document.getElementById(button.getAttribute('aria-controls'));
+  if(!box.hidden){
+   box.hidden=true;
+   button.setAttribute('aria-expanded','false');
+   button.textContent='查看原回答';
+   return;
+  }
+  const source=report;
+  button.disabled=true;
+  button.textContent='读取中…';
+  try{
+   const task=await api('/api/tasks/'+encodeURIComponent(item.task_id));
+   if(report!==source||!dialog.open||isStale())return;
+   if(task.id!==item.task_id||task.status!=='completed'||!task.reviewed||!task.answer?.trim()){
+    throw Error('回答状态已变化，请重新读取日报。');
+   }
+   box.textContent=task.answer;
+   box.hidden=false;
+   button.setAttribute('aria-expanded','true');
+   jointStatus.textContent='';
+  }catch(error){
+   if(report===source&&dialog.open&&!isStale())jointStatus.textContent='读取原回答失败。'+error.message;
+  }finally{
+   button.disabled=false;
+   button.textContent=box.hidden?'查看原回答':'收起原回答';
+  }
+ });
+ jointCopy.onclick=async()=>{
+  if(!report||isStale()||jointCopy.disabled)return;
+  const source=report;
+  const lines=source.joint_mentions.examples.map((item,index)=>
+   '（'+(index+1)+'）'+platformName(item.platform)+' · '+item.title);
+  const value=[source.date+' 品牌与企业同时提及的问题',...lines].join('\n');
+  const current=()=>dialog.open&&source===report&&!isStale();
+  jointCopy.disabled=true;
+  jointText.hidden=true;
+  try{
+   await navigator.clipboard.writeText(value);
+   if(current())jointStatus.textContent='已复制 '+lines.length+' 个问题。';
+  }catch{
+   if(!current())return;
+   jointText.hidden=false;
+   jointText.value=value;
+   jointText.focus();
+   jointText.select();
+   jointStatus.textContent='已选中问题清单，可按 Ctrl+C 或长按复制。';
+  }finally{
+   if(current())jointCopy.disabled=false;
+  }
+ };
  function render(){
+  renderJoint();
   get('project').textContent=projectTitle();get('company').textContent=report.project.company_name||'当前品牌项目';get('company').hidden=report.project.company_name===projectTitle();
-  get('activity').innerHTML=activityFields.map(([key,label])=>`<div><span>${esc(label)}</span><strong>${report.activity[key]}</strong><small>条任务</small></div>`).join('');
-  get('visibility').innerHTML=visibilityFields.map(([key,label])=>`<div><span>${esc(label)}</span><strong>${report.visibility[key]}</strong><small>条回答</small></div>`).join('');
+  get('activity').innerHTML=activityFields.map(([key,label])=>`<div><span>${esc(label)}</span><strong>${report.activity[key]}</strong><small>条</small></div>`).join('');
+  get('visibility').innerHTML=visibilityFields.map(([key,label])=>`<div><span>${esc(label)}</span><strong>${report.visibility[key]}</strong><small>${key==='samples'||!report.visibility.samples?'条':'条 · '+percent(report.visibility[key],report.visibility.samples)}</small></div>`).join('');
   get('measurement').textContent=report.measurement_note||'创建、发送按对应事件日期统计；回答按发送日期（缺失时按创建日期）归日，并使用当前核对状态。';
   get('platforms').innerHTML=report.platforms.length?`<div class="daily-report-table-wrap"><table><caption>各平台活动与样本明细</caption><thead><tr><th>平台</th><th>创建</th><th>发送</th><th>已核对样本</th><th>提及品牌</th></tr></thead><tbody>${report.platforms.map(item=>`<tr><th scope="row">${esc(item.name)}</th><td>${item.created}</td><td>${item.sent}</td><td>${item.samples}</td><td>${item.brand_mentions}</td></tr>`).join('')}</tbody></table></div>`:'<p class="daily-report-empty">当天暂无平台活动记录。</p>';
   get('highlights').innerHTML=report.highlights.length?`<h3>任务摘要</h3><ul>${report.highlights.map(item=>`<li><span>${esc(platformName(item.platform))}</span><div>${esc(item.title||'未命名任务')}<small>${esc(typeof labels!=='undefined'&&labels[item.status]||item.status||'状态待确认')}</small></div></li>`).join('')}</ul>`:'';
@@ -122,6 +202,9 @@
   remember();
   const day=dayInput.value,request=++ticket,boundProject=projectId();
   report=null;
+  jointList.replaceChildren();
+  jointText.value=jointStatus.textContent='';
+  jointText.hidden=true;
   work.value=next.value='';
   get('content').hidden=true;
   get('fallback').hidden=true;
@@ -165,7 +248,11 @@
    window.WorkspaceProjects?.assertCurrent();
    loadDrafts();
    resetDay();
-   if(!dialog.open)dialog.showModal();
+   if(!dialog.open){
+    jointPanel.open=false;
+    dialog.showModal();
+    dialog.querySelector('.daily-report-body').scrollTop=0;
+   }
    load();
   }catch(cause){
    if(typeof toast==='function')toast(cause.message);
@@ -248,6 +335,6 @@
   }
  };
  get('select-text').onclick=()=>{get('text-details').open=true;preview.focus();preview.select();preview.setSelectionRange(0,preview.value.length);};
- addEventListener('workspace-project-changed',()=>{remember();ticket++;dialog.setAttribute('aria-busy','false');sync();if(dialog.open)setStatus('品牌项目已切换，请重新加载后查看日报。','error');});
+ addEventListener('workspace-project-changed',()=>{remember();ticket++;jointPanel.hidden=true;jointList.replaceChildren();jointText.value='';dialog.setAttribute('aria-busy','false');sync();if(dialog.open)setStatus('品牌项目已切换，请重新加载后查看日报。','error');});
  sync();
 })();

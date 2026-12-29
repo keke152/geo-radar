@@ -133,6 +133,48 @@ class DailyReportTests(unittest.TestCase):
         self.assertEqual({row['id'] for row in result['platforms']}, {'doubao', 'deepseek'})
         self.assertEqual(sum(row['samples'] for row in result['platforms']), 2)
 
+    def test_joint_mentions_require_both_names_in_one_verified_answer(self):
+        self.task(answer=PROFILE['brand_name'])
+        self.task(answer=PROFILE['company_name'])
+        self.task(status='needs_review')
+        self.task(status='queued', sent_at=None)
+        self.task(reviewed=0)
+        self.task(deleted_at=self.stamp())
+        self.task(platform='retired')
+        self.task(sent_at=self.stamp(self.day + timedelta(days=1)))
+        report = self.get()
+        self.assert_counts(report, 'visibility', samples=2, brand_mentions=1, company_mentions=1)
+        self.assert_counts(report, 'joint_mentions', answers=0, full_name_answers=0,
+                           unique_questions=0, examples=[])
+
+    def test_joint_examples_are_distinct_latest_questions_not_answer_or_prompt_text(self):
+        self.task(keyword='  谁负责售后？  ', sent_at=self.stamp(hour=8))
+        last = self.task(keyword='谁负责售后?', sent_at=self.stamp(hour=12), platform='kimi', channel='api',
+                         prompt='PRIVATE_DAILY_PROMPT_FIXTURE 北辰演示',
+                         answer='PRIVATE_DAILY_ANSWER_FIXTURE 星禾样例品牌 · 北辰演示')
+        second = self.task(keyword='运营主体是谁？', sent_at=None)
+        result = self.get()
+        joint = result['joint_mentions']
+        self.assert_counts(result, 'joint_mentions', answers=3, full_name_answers=2, unique_questions=2)
+        self.assertEqual([item['task_id'] for item in joint['examples']], [last['id'], second['id']])
+        self.assertEqual(joint['examples'][0], {
+            'task_id': last['id'], 'title': '谁负责售后?', 'platform': 'kimi', 'channel': 'api',
+            'company_full_name': False, 'company_in_prompt': True,
+        })
+        self.assertTrue(joint['examples'][1]['company_full_name'])
+        self.assertFalse(joint['examples'][1]['company_in_prompt'])
+        self.assertNotIn('PRIVATE_DAILY_', json.dumps(result))
+
+    def test_joint_counts_are_not_capped_and_missing_prompts_are_unknown(self):
+        for number in range(8):
+            self.task(keyword=f'问题{number}', sent_at=self.stamp(minute=number), prompt='')
+        self.task(keyword='', sent_at=self.stamp(minute=20))
+        result = self.get()
+        self.assert_counts(result, 'joint_mentions', answers=9, full_name_answers=9, unique_questions=8)
+        items = result['joint_mentions']['examples']
+        self.assertEqual([item['title'] for item in items], [f'问题{n}' for n in (7, 6, 5, 4, 3)])
+        self.assertTrue(all(item['company_in_prompt'] is None for item in items))
+
     def test_pending_counts_use_current_status_in_created_or_sent_union_once(self):
         yesterday = self.stamp(self.day - timedelta(days=1))
         self.task(status='waiting_setup', reviewed=0, sent_at=None)
@@ -272,6 +314,7 @@ class DailyReportTests(unittest.TestCase):
         self.pid = other_id
         result = self.get()
         self.assertEqual(result['project']['brand_name'], '南风样例')
+        self.assert_counts(result, 'joint_mentions', answers=0, unique_questions=0, examples=[])
         self.assert_counts(result, 'activity', created=0, sent=0, reviewed=0)
         self.assertEqual(result['notes'], {'work': '', 'next_steps': ''})
         other_notes = {'work': '项目乙的工作', 'next_steps': '项目乙的计划'}

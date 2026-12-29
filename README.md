@@ -10,6 +10,20 @@
 
 [界面预览](#界面预览) · [核心能力](#核心能力) · [快速开始](#快速开始) · [完整使用说明](AI-GEO-workspace/README.md) · [架构与指标](AI-GEO-workspace/docs/architecture.md)
 
+## 2.2.4 · 从工作日报回看问题
+
+打开「统计 → 工作日报」，展开「品牌与企业同时提及」。只有同一条已核对回答中同时出现品牌和企业名称，才计入这里的条数。占比以当日全部已核对样本为分母。
+
+- 回答条数按样本统计。问题清单跨平台去重，保留每个问题最近的一条命中记录，最多展示 5 个问题。
+- 可查看原回答、企业全称与简称的命中情况，以及提示词是否包含企业名称。提示词未写企业名也可能受到对话上下文影响，不能据此判断自然推荐率。
+- 「复制问题」仅复制日期、平台和问题。「复制日报」仍为三点简报，二者均不带出原回答或私人备注。
+
+![工作日报中的问题清单，使用离线演示数据](AI-GEO-workspace/docs/images/daily-report.png)
+
+## 2.2.3 · 北京时间自动切日
+
+工作日报和关键词按日查看默认显示今天。页面跨过零点或电脑唤醒后会自动更新。手动选定历史日期后，可点「回到今天」。重新打开日报或再次进入关键词按日视图，也会回到今天。未保存的日报补充内容仍按日期暂存在当前标签页。
+
 ## 2.2.2 · 平台连接与每日新题
 
 - 连接向导按选定的快捷键或按钮发送。选用 Enter 或 Ctrl + Enter 时，输入框为空导致按钮隐藏也能保存。
@@ -182,13 +196,14 @@ AI-GEO-workspace/
 └─ docs/                       架构、使用说明与界面截图
 ```
 
-2.2.2 在 Windows 上通过 **426 项 Python 测试**、**15 组离线检查脚本**和 **7 项 Node.js 测试**。浏览器检查使用隔离数据，未向真实 AI 平台发送问题。
+2.2.4 在 Windows 上通过 **429 项 Python 测试**、**15 组离线检查脚本**和 **7 项 Node.js 测试**。其中日报和关键词有 22 项浏览器测试，覆盖自动切日、草稿隔离、问题去重、复制与回看。离线测试使用演示数据，未向真实 AI 平台发送问题。
 
 ```powershell
 # 在 AI-GEO-workspace 目录执行
 .\.venv\Scripts\python -m unittest discover -s tests -p "test_*.py" -v
 .\.venv\Scripts\python tests\ui_submission_checks.py
 .\.venv\Scripts\python tests\connection_wizard_checks.py
+.\.venv\Scripts\python tests\daily_report_checks.py
 node --test tests\editor_checks.js
 .\.venv\Scripts\python tests\showcase_capture.py
 ```

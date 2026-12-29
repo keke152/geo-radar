@@ -1,7 +1,7 @@
 """Offline browser acceptance for daily work reports.
 
 Run: .venv/Scripts/python tests/daily_report_checks.py
-Optional: --screenshot docs/images/showcase/daily-report.png
+Optional: --screenshot docs/images/daily-report.png
 
 All HTTP requests are intercepted. Only synthetic report fixtures are used;
 the application, runtime, account profiles and provider services are not read.
@@ -50,6 +50,16 @@ def daily_fixture(day, notes):
                                     'brand_mentions': 0}] if day == YESTERDAY else []))
     return {'date': day, 'project': {key: PROFILE[key] for key in ('brand_name', 'company_name')},
             'activity': deepcopy(activity), 'visibility': deepcopy(visibility),
+            'joint_mentions': {
+                'answers': 3 if active else 0, 'full_name_answers': 2 if active else 0,
+                'unique_questions': 2 if active else 0,
+                'examples': [
+                    {'task_id': 'fixture-a', 'platform': 'doubao', 'channel': 'web',
+                     'company_full_name': True, 'company_in_prompt': False, 'title': '谁在运营这个品牌？'},
+                    {'task_id': 'fixture-b', 'platform': 'deepseek', 'channel': 'api',
+                     'company_full_name': False, 'company_in_prompt': True, 'title': '售后服务由谁负责？'},
+                ] if active else [],
+            },
             'platforms': platforms,
             'highlights': ([{'title': '合成验收问题，未发送到平台', 'platform': '豆包',
                              'status': 'completed'}] if active else []),
@@ -77,6 +87,9 @@ class DailyReportChecks(unittest.TestCase):
         self.reads = []
         self.keyword_reads = []
         self.prompt_reads = []
+        self.task_reads = []
+        self.hold_answer = False
+        self.pending_answer = None
         self.writes = []
         self.hold_read_day = None
         self.pending_read = None
@@ -161,6 +174,14 @@ class DailyReportChecks(unittest.TestCase):
             route.fulfill(json={'items': [], 'legacy_items': [], 'count': 0}, headers=headers)
         elif parsed.path == '/api/platform-strategies':
             route.fulfill(json={'items': []}, headers=headers)
+        elif parsed.path.startswith('/api/tasks/fixture-'):
+            task_id = parsed.path.split('/')[-1]
+            self.task_reads.append(task_id)
+            result = {'id': task_id, 'answer': '离线<em>原回答</em>', 'status': 'completed', 'reviewed': 1}
+            if self.hold_answer:
+                self.pending_answer = (route, result)
+            else:
+                route.fulfill(json=result, headers=headers)
         elif parsed.path == '/api/tasks':
             route.fulfill(json={'items': [], 'total': 0, 'page': 1, 'pages': 1, 'page_size': 20}, headers=headers)
         elif parsed.path == '/' or parsed.path.startswith('/static/'):
@@ -220,10 +241,11 @@ class DailyReportChecks(unittest.TestCase):
         self.assertLess(lines[2].index('豆包'), lines[2].index('DeepSeek'))
         self.assertEqual(self.writes, [])
         if SCREENSHOT_PATH is not None:
-            self.page.locator('#daily-report-dialog .modal-head p').evaluate("el=>el.textContent='离线合成验收数据 · 全部 HTTP 已隔离 · 未发送任何平台问题'")
+            self.page.set_viewport_size({'width': 1140, 'height': 901})
+            self.page.locator('#daily-report-joint summary').click()
             self.page.locator('.daily-report-body').evaluate('el=>el.scrollTop=0')
             SCREENSHOT_PATH.parent.mkdir(parents=True, exist_ok=True)
-            self.page.screenshot(path=str(SCREENSHOT_PATH), animations='disabled')
+            self.page.locator('#daily-report-dialog').screenshot(path=str(SCREENSHOT_PATH), animations='disabled')
 
     def test_reopening_returns_to_today_without_losing_a_historical_draft(self):
         self.select_day(YESTERDAY)
@@ -459,6 +481,82 @@ class DailyReportChecks(unittest.TestCase):
         self.assertNotIn('复制时的未保存计划', expected)
         self.assertIn('已复制', self.page.locator('#daily-report-status').inner_text())
         self.assertEqual(self.writes, [])
+
+    def test_joint_panel_copies_questions_separately_and_reads_only_selected_answer(self):
+        p = self.page
+        p.evaluate("""()=>Object.defineProperty(navigator, 'clipboard', {configurable:true,
+            value:{writeText:async text=>window.copiedJoint=text}})""")
+        p.locator('#daily-report-work').fill('私人备注')
+        initial = p.locator('#daily-report-preview').input_value()
+        panel = p.locator('#daily-report-joint')
+        self.assertFalse(panel.evaluate('el=>el.open'))
+        self.assertEqual(p.locator('#daily-report-joint-rate').inner_text(), '3 条 · 42.9%')
+        panel.locator('summary').click()
+        self.assertIn('2 条含企业全称', panel.inner_text())
+        self.assertEqual(panel.locator('li').count(), 2)
+        self.assertIn('提示词未写企业名', panel.inner_text())
+        self.assertIn('提示词已写企业名', panel.inner_text())
+        self.assertEqual(self.task_reads, [])
+        button = panel.locator('[data-answer-index="0"]')
+        button.click()
+        p.locator('#joint-answer-0').wait_for(state='visible')
+        self.assertEqual(self.task_reads, ['fixture-a'])
+        self.assertIn('<em>原回答</em>', p.locator('#joint-answer-0').inner_text())
+        self.assertEqual(panel.locator('em').count(), 0)
+        button.click()
+        self.assertTrue(p.locator('#joint-answer-0').is_hidden())
+        p.locator('#daily-report-joint-copy').click()
+        p.wait_for_function('Boolean(window.copiedJoint)')
+        self.assertEqual(p.evaluate('window.copiedJoint').splitlines(), [
+            TODAY + ' 品牌与企业同时提及的问题',
+            '（1）豆包 · 谁在运营这个品牌？', '（2）DeepSeek · 售后服务由谁负责？'])
+        self.assertEqual(p.locator('#daily-report-preview').input_value(), initial)
+        p.locator('#daily-report-copy').click()
+        p.wait_for_function("window.copiedJoint.startsWith('各大 AI')")
+        self.assertEqual(p.evaluate('window.copiedJoint'), initial)
+        self.assertEqual(self.writes, [])
+
+    def test_joint_fallback_and_examples_clear_on_date_change(self):
+        p = self.page
+        p.evaluate("""()=>Object.defineProperty(navigator,'clipboard',{configurable:true,
+            value:{writeText:async()=>{throw Error('denied')}}})""")
+        p.locator('#daily-report-joint summary').click()
+        p.locator('#daily-report-joint-copy').click()
+        box = p.locator('#daily-report-joint-text')
+        box.wait_for(state='visible')
+        self.assertIn('谁在运营这个品牌', box.input_value())
+        self.assertTrue(box.evaluate('el=>el.selectionStart===0&&el.selectionEnd===el.value.length'))
+        self.select_day(YESTERDAY)
+        self.assertEqual(box.input_value(), '')
+        self.assertTrue(p.locator('#daily-report-joint-copy').is_hidden())
+        self.assertEqual(p.locator('#daily-report-joint-list li').count(), 0)
+        self.assertEqual(p.locator('#daily-report-joint-rate').inner_text(), '0 条 · 0%')
+        self.select_day(EMPTY_DAY)
+        self.assertEqual(p.locator('#daily-report-joint-rate').inner_text(), '暂无已核对回答')
+
+    def test_joint_late_answer_cannot_replace_another_day_or_project(self):
+        p = self.page
+        self.hold_answer = True
+        p.locator('#daily-report-joint summary').click()
+        p.locator('#daily-report-joint-list button').first.click()
+        p.wait_for_function("document.querySelector('#daily-report-joint-list button').disabled")
+        self.assertIsNotNone(self.pending_answer)
+        self.select_day(EMPTY_DAY)
+        route, result = self.pending_answer
+        route.fulfill(json=result, headers={'X-Workspace-Project': 'default'})
+        p.wait_for_timeout(80)
+        self.assertNotIn('原回答', p.locator('#daily-report-joint').text_content())
+        self.assertEqual(p.locator('#daily-report-joint-list li').count(), 0)
+
+    def test_joint_long_question_fits_small_screens(self):
+        p = self.page
+        p.locator('#daily-report-joint summary').click()
+        p.locator('.daily-joint-row span').first.evaluate("el=>el.textContent='长问题'+'ABC'.repeat(70)")
+        for width in (1140, 768, 390):
+            p.set_viewport_size({'width': width, 'height': 901})
+            self.assertTrue(p.locator('#daily-report-joint').evaluate(
+                'el=>el.clientWidth>=el.scrollWidth-1 && el.getBoundingClientRect().right<=innerWidth'), width)
+            self.assertTrue(p.locator('#daily-report-joint-copy').is_visible())
 
     def test_copy_denial_displays_expanded_selected_text_for_manual_copy(self):
         self.page.evaluate('''()=>{Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{throw Error('offline clipboard denial')}}});document.execCommand=()=>false;}''')

@@ -1,9 +1,10 @@
 """Local work reports calculated from the current project's saved records."""
 import json
+import unicodedata
 from datetime import date, datetime
 
 from config import PLATFORMS
-from domain import analyze
+from domain import analyze, name_present
 from insights import CST
 from storage import db, get_meta, set_meta
 
@@ -35,12 +36,26 @@ def save_daily_notes(day, work, next_steps):
     return notes
 
 
+def _joint_example(task, analysis, profile):
+    # Keep full prompts and answers out of the report payload.
+    prompt = task['prompt'] or ''
+    names = [profile['company_name'], *profile.get('aliases', [])]
+    return {
+        'task_id': task['id'],
+        'title': ' '.join(task['keyword'].split()),
+        'platform': task['platform'],
+        'channel': task['channel'],
+        'company_full_name': profile['company_name'] in analysis['company_matches'],
+        'company_in_prompt': name_present(prompt, names) if prompt.strip() else None,
+    }
+
+
 def read_daily_report(day):
     profile = get_meta('profile')
     with db() as conn:
         rows = conn.execute("""
             WITH dated AS (
-                SELECT rowid AS sequence, platform, keyword, status, answer, reviewed, sent_at,
+                SELECT rowid AS sequence, id, platform, channel, keyword, prompt, status, answer, reviewed, sent_at,
                        date(created_at, '+8 hours') = :day AS created_today,
                        date(sent_at, '+8 hours') = :day AS sent_today,
                        julianday(coalesce(nullif(sent_at, ''), created_at)) AS event_time
@@ -61,6 +76,8 @@ def read_daily_report(day):
     highlights = []
     seen = set()
     sent_questions = set()
+    joint = {'answers': 0, 'full_name_answers': 0, 'unique_questions': 0, 'examples': []}
+    joint_questions = set()
     for task in rows:
         pid = task['platform']
         if pid not in PLATFORMS:
@@ -96,6 +113,17 @@ def read_daily_report(day):
             by_platform['samples'] += 1
             by_platform['brand_mentions'] += brand
 
+            if brand and analysis['company_mentioned']:
+                item = _joint_example(task, analysis, profile)
+                joint['answers'] += 1
+                joint['full_name_answers'] += int(item['company_full_name'])
+                # The result set is newest first. Keep one representative across platforms.
+                key = unicodedata.normalize('NFKC', item['title']).casefold().rstrip(' ?!。.')
+                if key and key not in joint_questions:
+                    joint_questions.add(key)
+                    if len(joint['examples']) < 5:
+                        joint['examples'].append(item)
+
         topic = task['keyword'].strip()
         if task['sent_today'] and topic:
             sent_questions.add(topic)
@@ -105,6 +133,7 @@ def read_daily_report(day):
             highlights.append({'title': topic, 'platform': PLATFORMS[pid]['name'], 'status': status})
 
     activity['sent_questions'] = len(sent_questions)
+    joint['unique_questions'] = len(joint_questions)
     return {
         'date': day,
         'project': {key: profile.get(key, '') for key in ('brand_name', 'company_name')},
@@ -112,6 +141,7 @@ def read_daily_report(day):
         'visibility': visibility,
         'platforms': [platforms[pid] for pid in PLATFORMS if pid in platforms],
         'highlights': highlights,
+        'joint_mentions': joint,
         'notes': json.loads(draft['value']) if draft else {'work': '', 'next_steps': ''},
         'measurement_note': MEASUREMENT_NOTE,
     }
