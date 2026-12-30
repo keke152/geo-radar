@@ -17,6 +17,7 @@ from engine import Runner,create_batch
 import engine
 from browser_bridge import NeedsSetup
 from insights import build_insights,eligibility,insight_prompts,markdown_report,measurement
+from visibility_compare import comparison_report, save_competitors
 from daily_report import daily_report_date,read_daily_report,save_daily_notes
 from queries import query_tasks,daily_budget,TASK_GROUPS
 from responses import automatic_verification,incomplete_notice
@@ -243,6 +244,20 @@ def platform_insight_prompts(platform:str,metric:Literal['samples','brand','comp
  try:return insight_prompts(records('tasks'),get_meta('profile'),platform,metric,days=days,channel=channel,scope=scope,
                             start_date=start_date,end_date=end_date,start_at=start_at,end_at=end_at,page=page,page_size=page_size)
  except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+
+class Competitors(BaseModel):
+ model_config={'extra':'forbid'}
+ groups:list[list[str]]=Field(max_length=5)
+
+@app.put('/api/insights/competitors')
+def comparison_settings(body:Competitors):
+ return planner_result(lambda:{'competitors':save_competitors(body.groups)})
+
+@app.get('/api/insights/compare')
+def compare_mentions(days:Annotated[int,Query(ge=1,le=366)]=1,channel:str='web',platform:str='all',scope:str='all',
+                     start_at:str|None=None,end_at:str|None=None,group:str='missing',page:Annotated[int,Query(ge=1)]=1):
+ return planner_result(lambda:comparison_report(days=days,channel=channel,platform=platform,scope=scope,
+                                               start_at=start_at,end_at=end_at,group=group,page=page))
 
 class DailyReportNotes(BaseModel):
  work:str=Field(default='',max_length=2000)

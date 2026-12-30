@@ -1,0 +1,117 @@
+/* Period comparison within the existing insights screen. */
+#compare-dialog {
+  width: min(860px, calc(100vw - 26px));
+  max-height: calc(100dvh - 36px);
+  max-width: none;
+  background: #18212f;
+  border: 1px solid #415674;
+  border-radius: 13px;
+  padding: 0;
+  color: #edf4ff;
+  overflow: hidden;
+  line-height: 1.6;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  box-shadow: 0 22px 85px #0007;
+}
+#compare-dialog[open] {display: flex; flex-direction: column}
+#compare-dialog [hidden] {display: none!important}
+#compare-dialog .vc-head, .vc-tools, .vc-buttons, .vc-periods > div, .vc-current {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+#compare-dialog .vc-head {height: auto; background: #1e2b3d; padding: 17px 22px; border-bottom: 1px solid #32445c; flex-shrink: 0}
+#compare-dialog h2, #compare-dialog h3 {margin: 0; letter-spacing: 0; color: #f2f6fd}
+#compare-dialog h2 {font-size: 19px}
+#compare-dialog h3 {font-size: 15px}
+#compare-dialog p {margin: 0; font-size: 12px; color: #b3c5dd}
+#compare-dialog .btn {font-size: 12px; min-height: 30px; white-space: nowrap}
+#compare-dialog .vc-close {
+  border: none;
+  padding: 0;
+  background: none;
+  color: #b7cae2;
+  font: 23px/32px sans-serif;
+  width: 32px;
+  cursor: pointer;
+}
+#compare-dialog .vc-close:hover {color: #fff}
+#compare-copy, #compare-group, #compare-form button {margin-left: auto}
+.vc-body {padding: 18px 22px; min-height: 0; overflow-y: auto; scrollbar-width: thin; overscroll-behavior: contain}
+.vc-periods {display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px}
+.vc-periods > div {
+  background: #111b29;
+  border: 1px solid #2d4058;
+  border-radius: 7px;
+  padding: 10px 12px;
+  font-size: 12px;
+  color: #bccce2;
+}
+.vc-periods b {color: #b6c8dd; flex-shrink: 0}
+.vc-periods > div:first-child b, .vc-periods > div:first-child strong {color: #9dccff}
+.vc-periods strong {margin-left: auto; white-space: nowrap; font-size: 14px}
+#compare-week {float: right; margin-top: 7px}
+#compare-form, #compare-report {clear: both}
+#compare-settings {margin: 10px 0 12px; color: #b5c7dc; font-size: 12px}
+#compare-settings summary {cursor: pointer; color: #a5cfff; width: fit-content; padding: 3px 0}
+#compare-form {padding: 10px 12px; background: #141d2a; border: 1px solid #334359; border-radius: 7px; margin-top: 6px}
+#compare-dialog textarea {display: block; width: 100%; resize: vertical; margin: 7px 0; line-height: 1.65; font-size: 13px}
+#compare-dialog #compare-status:not(:empty) {margin: 8px 0; color: #93e1c7}
+#compare-dialog #compare-status.vc-error {color: #ffbeac}
+#compare-metrics {border: 1px solid #324359; border-radius: 8px; overflow: hidden}
+.vc-row {
+  display: grid;
+  grid-template-columns: minmax(0,1.4fr) minmax(0,2fr) 12% 14% 20%;
+  gap: 6px;
+  align-items: center;
+  padding: 9px 13px;
+  text-align: right;
+}
+.vc-row > :first-child {text-align: left}
+.vc-row + .vc-row {border-top: 1px solid #2c3a4d}
+.vc-labels {background: #202e41; color: #b6c7df; font-size: 12px}
+.vc-labels > :nth-child(2) {text-align: left}
+.vc-row strong {font-weight: 500}
+.vc-current small {display: none}
+.vc-current b {color: #c3e0ff; min-width: 48px; text-align: left}
+.vc-current i {display: block; height: 6px; border-radius: 4px}
+.vc-current > i {flex: 1; background: #2a3a50}
+.vc-current i i {background: #86baff}
+.vc-row:nth-child(n+5) i i {background: #aea3ff}
+.vc-row [data-change=up] {color: #7ce1c2}
+.vc-row [data-change=down] {color: #ffc18c}
+#compare-dialog #compare-note {margin: 8px 0 17px}
+#compare-discovery {margin: -6px 0 15px; padding: 8px 12px; border: 1px solid #344963; background: #142131; border-radius: 7px; flex-wrap: wrap; font-size: 12px; color: #c2d9f5}
+#compare-prepare {margin-left: auto}
+#compare-group {max-width: 75%; width: auto; font-size: 12px; padding: 6px 9px; text-overflow: ellipsis}
+#compare-hint {padding: 4px 0 9px}
+#compare-rows {padding: 0; margin: 0; list-style: none}
+#compare-rows li {display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 7px 16px; padding: 11px 0; border-top: 1px solid #304059}
+#compare-rows small {font-size: 11.5px; color: #a1b9d9; display: block; margin-bottom: 3px}
+.vc-answer {grid-column: 1/-1; padding: 12px; background: #101927; white-space: pre-wrap; max-height: 230px; overflow: auto; border-radius: 6px}
+#compare-pages {padding-top: 12px; border-top: 1px solid #304059}
+#compare-count {margin-right: auto; color: #b3c5dd; font-size: 12px}
+@media(max-width: 760px) {
+  .vc-periods {grid-template-columns: 1fr; gap: 5px}
+  .vc-periods > div {padding: 5px 9px}
+  .vc-current > i {display: none}
+  .vc-row {grid-template-columns: minmax(0,1fr) 16% 13% 15% 23%; padding: 8px; font-size: 12px}
+  .vc-row .vc-current, .vc-labels > :nth-child(2), .vc-current b {text-align: right; justify-content: flex-end; min-width: 0}
+  #compare-rows li {grid-template-columns: 1fr}
+  #compare-dialog .vc-head, .vc-body {padding: 12px 14px}
+}
+@media(max-width: 520px) {
+  #compare-dialog .vc-head {display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: 5px}
+  #compare-dialog .vc-head > div {display: contents}
+  #compare-context {grid-row: 2; grid-column: 1/-1}
+  .vc-row {grid-template-columns: minmax(0,1fr) 20% 20% 31%; gap: 3px; padding: 8px 6px; font-size: 11.5px}
+  .vc-row > :nth-child(3) {display: none}
+  .vc-current {flex-direction: column; align-items: flex-end; gap: 0}
+  .vc-current small {display: block; color: #b4c7df; font-size: 11px}
+  .vc-row > :last-child {padding-left: 2px}
+  #compare-settings summary {padding-right: 3px}
+  #compare-dialog #compare-group {max-width: 72%; padding: 5px}
+  #compare-dialog .btn {padding: 5px 8px}
+}

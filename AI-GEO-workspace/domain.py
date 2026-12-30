@@ -5,10 +5,13 @@ from storage import records
 def brand_names(profile):
  return [profile.get('brand_name',''),*profile.get('brand_aliases',[])]
 
+def normalized_name(text):
+ return re.sub(r'[\s·•・*_`]+','',text).casefold()
+
 def name_present(text,names):
- normalized=re.sub(r'[\s·•・*_`]+','',text).casefold()
+ normalized=normalized_name(text)
  return any(len(value)>=2 and value in normalized for name in names if name
-            for value in [re.sub(r'[\s·•・*_`]+','',name).casefold()])
+            for value in [normalized_name(name)])
 
 def analyze(answer,profile):
  names=[profile['company_name'],*profile.get('aliases',[])]
