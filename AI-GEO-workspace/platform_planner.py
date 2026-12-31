@@ -394,7 +394,7 @@ def _schedule_order(candidates, seed):
 def _brand_source_queues(topic, profile, day, used, historical_texts):
     """For this project's brand-only source checks, ask who runs it without naming the company."""
     from config import DEFAULT_PROFILE
-    from domain import name_present
+    from domain import company_names, name_present
     from schedule_question_bank import brand_source_candidates
 
     if (profile.get('company_name') != DEFAULT_PROFILE['company_name']
@@ -405,7 +405,7 @@ def _brand_source_queues(topic, profile, day, used, historical_texts):
     pools = {'operator': [], 'company': [], 'brand': []}
     # Use the configured long brand alongside the short name, never the legal entity.
     brand = profile.get('brand_name', '')
-    names = [profile['company_name'], *profile.get('aliases', [])]
+    names = company_names(profile)
     prefix = _schedule_intent_key(topic, '', profile)
     for group, intent, text in brand_source_candidates(topic):
         key = prefix + intent

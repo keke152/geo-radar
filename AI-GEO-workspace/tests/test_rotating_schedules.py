@@ -173,6 +173,23 @@ class RotatingScheduleTests(unittest.TestCase):
         self.assertGreaterEqual(sizes['company'] + sizes['operator'], 30 * 90)
         self.assertGreaterEqual(sizes['brand'], 30 * 60)
 
+    def test_brand_aliases_in_company_field_do_not_exhaust_source_questions(self):
+        from config import DEFAULT_PROFILE
+        from domain import name_present
+        profile = {**DEFAULT_PROFILE, 'aliases': [*DEFAULT_PROFILE['aliases'], '益森日纪', '广微·益森日纪']}
+        counts = dict.fromkeys(('doubao', 'deepseek', 'qwen', 'yuanbao', 'zhihu'), 30)
+        entries = sample_questions(counts)
+        # An old profile can carry brand aliases in both fields. The general bank is spent.
+        with patch.object(planner, 'schedule_candidates', return_value=[]):
+            rows = planner.generate_schedule_questions('益森日纪', entries, '2027-01-01', profile=profile)
+        self.assertEqual(Counter(r['platform'] for r in rows), counts)
+        self.assertEqual(len({r['intent_key'] for r in rows}), 150)
+        self.assertEqual(len({planner.normalize(r['text']) for r in rows}), 150)
+        self.assertEqual(sum(r['category'] in ('operator','company') for r in rows), 90)
+        for row in rows:
+            self.assertIn('益森日纪', row['text'])
+            self.assertFalse(name_present(row['text'], [DEFAULT_PROFILE['company_name'], *DEFAULT_PROFILE['aliases']]))
+
     def test_company_checks_follow_the_saved_plan_without_leaking_the_answer(self):
         from config import DEFAULT_PROFILE
         from domain import name_present
