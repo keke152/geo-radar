@@ -3,7 +3,7 @@ let data=null,initialized=false,pickTimer=null,pickPlatform=null,batchKey=crypto
 const connectingPlatforms=new Set(),checkingVerification=new Set();
 const labels={queued:'待执行',running:'执行中',waiting_setup:'待配置',needs_review:'待核对',sent:'已发送，回答未确认',completed:'已记录回答',failed:'执行失败',interrupted:'执行中断',uncertain:'结果不确定',cancelled:'已取消'};
 const channelLabel=c=>({web:'消费端网页',api:'官方API'}[c]||c);
-const views={home:'产品介绍',operations:'GEO 运营',content:'内容工作室',overview:'任务',insights:'统计',keywords:'关键词',materials:'资料',platforms:'平台',results:'记录',schedule:'计划',company:'设置'};
+const views={home:'产品介绍',operations:'GEO 运营',sources:'来源分析',content:'内容工作室',overview:'任务',insights:'统计',keywords:'关键词',materials:'资料',platforms:'平台',results:'记录',schedule:'计划',company:'设置'};
 async function api(url,options={}){return WorkspaceConnection.request(url,{...options,headers:{'X-Workspace-Request':'junhe-local',...(options.body instanceof FormData?{}:{'Content-Type':'application/json'}),...options.headers}});}
 const post=(url,body={})=>api(url,{method:'POST',body:JSON.stringify(body)});
 const put=(url,body)=>api(url,{method:'PUT',body:JSON.stringify(body)});
@@ -14,7 +14,7 @@ $('#modal-close').onclick=()=>$('#modal').close();
 // request is not cancelled later by the previous dialog's delayed close event.
 $('#modal').addEventListener('beforetoggle',event=>{if(event.newState==='closed'){modalRevision++;taskModalRequest++;pendingTaskModal=null;}});
 $('#modal').addEventListener('close',()=>{cancelActivePick().catch(()=>{});});
-function view(){let name=location.hash.slice(1)||'overview';if(!Object.hasOwn(views,name))name='overview';document.querySelectorAll('.view').forEach(s=>s.hidden=s.id!==name);document.querySelectorAll('[data-view]').forEach(a=>{a.classList.toggle('active',a.dataset.view===name);a.setAttribute('aria-current',a.dataset.view===name?'page':'false');a.title=views[a.dataset.view];});document.body.classList.toggle('landing-view',name==='home');document.body.classList.toggle('content-studio-view',name==='content'||name==='operations');$('#breadcrumb').textContent=views[name];document.title=views[name]+' · GEO Radar · 品牌雷达';window.scrollTo(0,0);document.querySelector('main>.content')?.scrollTo(0,0);window.onWorkspaceView?.(name);}
+function view(){let name=location.hash.slice(1)||'overview';if(!Object.hasOwn(views,name))name='overview';document.querySelectorAll('.view').forEach(s=>s.hidden=s.id!==(name==='sources'?'operations':name));document.querySelectorAll('[data-view]').forEach(a=>{a.classList.toggle('active',a.dataset.view===name);a.setAttribute('aria-current',a.dataset.view===name?'page':'false');a.title=views[a.dataset.view];});document.body.classList.toggle('landing-view',name==='home');document.body.classList.toggle('content-studio-view',name==='content'||name==='operations'||name==='sources');$('#breadcrumb').textContent=views[name];document.title=views[name]+' · GEO Radar · 品牌雷达';window.scrollTo(0,0);document.querySelector('main>.content')?.scrollTo(0,0);window.onWorkspaceView?.(name);}
 if('scrollRestoration' in history)history.scrollRestoration='manual';
 addEventListener('hashchange',()=>{view();requestAnimationFrame(()=>window.scrollTo(0,0));});
 addEventListener('load',()=>requestAnimationFrame(()=>window.scrollTo(0,0)));view();

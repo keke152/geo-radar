@@ -68,6 +68,7 @@ def smoke(base):
                 page.screenshot(path=str(Path(sys.argv[1]) / ("ops-"+name+".png")))
         try:
             page.goto(base+"/#operations")
+            find('[data-go="tab"][data-index="opportunities"]').click()
             find('[data-go="topic"]').first.wait_for()
             for w in [1222, 940, 390]:
                 page.set_viewport_size({"width":w,"height":893})
@@ -119,7 +120,7 @@ def smoke(base):
             assert find('[data-go="topic"]').first.inner_text() == "继续写稿"
             for tab in ["directed", "publication", "guide"]:
                 find('[data-go="tab"][data-index="'+tab+'"]').click()
-            assert find('.go-guide button').count() == 6
+            assert find('.go-guide button').count() == 9
             capture("guide")
             find('[data-go="tab"][data-index="opportunities"]').click()
             find('.go-row [data-task]').first.click()

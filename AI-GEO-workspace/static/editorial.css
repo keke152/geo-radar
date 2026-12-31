@@ -1,0 +1,200 @@
+/* Content navigation, observation explorer and article tools. */
+body > aside > nav {gap:3px}
+body > aside .nav-product-label {
+  flex:none; color:#90a5be; font-weight:600; font-size:11.5px;
+  margin:10px 10px 2px; padding-top:10px; letter-spacing:.05em;
+}
+body > aside .nav-product-label:first-of-type {margin-top:1px; padding-top:3px; border:0}
+body > aside > nav > a {min-height:39px; border-radius:7px; flex:none}
+body > aside > nav > a .nav-icon {width:17px; height:17px; flex:none}
+body > aside > nav > a.active::before {top:10px; bottom:10px; border-radius:3px}
+body:not(.nav-compact) > aside > nav > a[data-view=home] {padding-block:10px;min-height:40px}
+body > aside > nav > a:not(.active) > span {color:#c5d1e0}
+body.nav-compact > aside .nav-product-label {font-size:0; padding:0; margin:4px 8px}
+@media (min-width:651px) {
+  body:not(.nav-compact) .workspace-project .project-current-copy {display:block; min-width:0}
+  body:not(.nav-compact) .workspace-project > button {justify-content:space-between; padding:9px}
+  .workspace-project .project-chevron {flex:none}
+}
+@media (max-width:650px) {
+  body > aside .nav-product-label {font-size:0; margin:4px 8px; padding:0}
+}
+@media (max-height:790px) and (min-width:651px) {
+  body:not(.nav-compact) > aside > nav > a {min-height:34px; padding-block:6px}
+  body > aside .nav-product-label {margin-top:5px; padding-top:6px}
+}
+
+#operations .page-heading {margin-bottom:16px}
+#operations .go-tabs {padding-inline:1px; margin-bottom:17px; flex-wrap:wrap; gap:0 clamp(16px,3cqw,34px)}
+#operations .go-tabs button {padding-block:7px 11px; font-size:14px}
+#operations .gr-filter, #operations .gr-switch, #operations .gr-title,
+#operations .gr-pager, #operations .gr-note {display:flex; align-items:center; gap:10px; flex-wrap:wrap}
+#operations .gr-filter {margin-bottom:14px}
+#operations .gr-filter :is(input,select) {height:36px; width:auto; margin:0; padding-block:0; min-width:0; font-size:13px}
+#operations .gr-filter select {padding-inline:11px 24px}
+#operations .gr-filter input {flex:1; min-width:135px; max-width:340px; margin-left:auto}
+#operations .gr-switch {padding:3px; gap:1px; background:var(--go-inset); border:1px solid var(--go-border); border-radius:8px}
+#operations .gr-switch button {
+  background:none; color:var(--go-soft); min-height:28px; padding:3px 13px;
+  font:500 13px/1.5 var(--workspace-font); cursor:pointer; border:0; border-radius:5px;
+}
+#operations .gr-switch button:hover {color:var(--go-ink)}
+#operations .gr-switch button[aria-pressed=true] {background:#28435f; color:#dcf0ff}
+#operations [data-go-research] .go-stats {padding:14px 0; margin-bottom:13px}
+#operations [data-go-research] .go-stat {gap:3px; min-width:0}
+#operations .gr-note {font-size:13px; line-height:1.6; margin:0 0 13px; color:var(--go-soft); gap:4px 12px}
+#operations .gr-note b {color:var(--go-ink)}
+#operations .gr-note:empty {display:none}
+#operations .gr-grid {display:grid; align-items:start; grid-template-columns:minmax(0, .8fr) minmax(0,1.2fr); gap:16px}
+#operations :is(.gr-list,.gr-detail) {
+  background:var(--space-panel); padding:18px 20px; min-width:0;
+  border:1px solid var(--go-border); border-radius:12px; overflow-wrap:anywhere;
+}
+#operations .gr-title {justify-content:space-between; gap:6px}
+#operations .gr-title h2 {font-size:17px; line-height:1.45; flex:1; min-width:0}
+#operations .gr-grid .gr-title+p {margin:4px 0 13px; font-size:12px}
+#operations .gr-list .gr-none {margin:34px 0; text-align:center}
+#operations .gr-bar {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 17px; align-items:center; width:100%; padding:10px 12px;
+  border:1px solid transparent; border-radius:8px; cursor:pointer; margin-block:1px; text-align:left; font:inherit;
+  color:var(--go-ink); background:transparent;
+}
+#operations .gr-bar:hover {background:#1c2a3a}
+#operations .gr-bar[aria-pressed=true] {background:#1c334b; border-color:#456887}
+#operations .gr-bar strong {text-align:right; font-size:15px; font-weight:600; color:#dfedff}
+#operations .gr-bar small {font-size:11.5px; text-align:right; line-height:1.2}
+#operations .gr-name {overflow-wrap:anywhere; font-size:13.5px; font-weight:550}
+#operations .gr-track {height:6px; background:#2b3b4f; border-radius:4px; overflow:hidden}
+#operations .gr-track i {display:block; height:100%; background:#7497c2; border-radius:4px}
+#operations .gr-bar[aria-pressed=true] i {background:#94c8ff}
+#operations[data-route="#sources"] .gr-track i {background:#67b6ab}
+#operations[data-route="#sources"] .gr-bar[aria-pressed=true] i {background:#88dfc0}
+#operations .gr-name em {
+  font:500 11.5px/1.5 var(--workspace-font); padding:2px 7px; border-radius:5px;
+  color:#add1ff; background:#253a52; margin-left:5px;
+}
+#operations .gr-name em {color:var(--go-mint); background:#183c37}
+#operations .gr-hint {
+  background:#142c31; color:#b8e0da; border-radius:7px; padding:10px 12px;
+  font-size:13px; line-height:1.65; margin-block:12px;
+}
+#operations .gr-hint small {display:block; margin-top:4px; color:#9fbfbd; font-size:12px}
+#operations .gr-choice h3 {font-weight:600; font-size:13px}
+#operations .gr-row {display:grid; grid-template-columns:minmax(0,1fr) auto; gap:14px; align-items:center; padding:11px 0; border-bottom:1px solid var(--workspace-rule)}
+#operations .gr-row label {
+  margin:0; display:grid; grid-template-columns:16px minmax(0,1fr); align-items:start; gap:9px;
+  color:var(--go-ink); cursor:pointer; font:400 13.5px/1.62 var(--workspace-font);
+}
+#operations .gr-row small {display:block; margin-top:3px; color:#9db1c7; font-size:11.5px; line-height:1.55}
+#operations .gr-row input {height:15px; width:15px; margin:4px 0 0; min-height:0; accent-color:var(--go-blue)}
+#operations .gr-row div {display:grid; gap:6px}
+#operations .gr-pager {margin-top:10px; font-size:12px; color:var(--go-soft); gap:7px}
+#operations .gr-pager span {margin-right:auto}
+#operations .gr-pager [data-gr-jump] {width:49px; height:28px; padding:2px; margin:0; text-align:center; font-size:12px; appearance:textfield}
+#operations .gr-pager input::-webkit-inner-spin-button {appearance:none}
+#operations .gr-title [data-gr-create] {min-height:33px; padding-inline:12px}
+#operations .gr-detail .gr-title h2 {min-width:min(165px,100%)}
+#operations [data-gr-summary] {margin-top:8px; font-size:12px; color:var(--go-soft)}
+#operations [data-gr-summary] summary {cursor:pointer}
+#operations [data-gr-summary] ol {padding:0 0 0 20px; margin-bottom:0}
+#operations [data-gr-summary] li {margin-top:6px}
+@container operations (max-width: 860px) {
+  #operations .gr-grid {gap:10px; grid-template-columns:minmax(0,.72fr) minmax(0,1.28fr)}
+  #operations :is(.gr-list,.gr-detail) {padding:15px}
+  #operations .gr-filter {gap:7px}
+  #operations .gr-switch button {padding-inline:9px}
+  #operations .gr-filter select {padding-inline:6px 10px}
+}
+@container operations (max-width: 715px) {
+  #operations .gr-grid {grid-template-columns:1fr}
+  #operations .gr-filter {display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)}
+  #operations .gr-switch,#operations .gr-filter input {grid-column:1/-1; width:100%; max-width:none}
+  #operations .gr-switch button {flex:1; padding-inline:2px; white-space:nowrap}
+  #operations .gr-list {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px}
+  #operations .gr-list :is(.gr-title,p,.gr-pager) {grid-column:1/-1}
+  #operations .gr-bar {gap:4px 8px; padding:7px}
+  #operations:not([data-route="#sources"]) .gr-bar small {display:none}
+  #operations:not([data-route="#sources"]) .gr-track {grid-column:1/-1}
+}
+@container operations (max-width: 500px) {
+  #operations .go-tabs {justify-content:space-between; gap:5px 7px}
+  #operations .go-tabs button {font-size:12.5px; padding-block:4px 6px}
+  #operations .gr-row {grid-template-columns:1fr; gap:4px}
+  #operations .gr-row div {display:flex; gap:12px; padding-left:25px}
+  #operations .gr-list {grid-template-columns:minmax(0,1fr)}
+  #operations .gr-title h2 {font-size:15px}
+  #operations .gr-bar {padding-block:5px}
+  #operations .gr-filter select {font-size:12px}
+  #operations .gr-switch button {font-size:12px}
+}
+
+#content {--cs-paper:var(--space-panel); --cs-inset:var(--workspace-inset); --cs-accent:#a7ceff; --cs-rule:var(--workspace-stroke)}
+#content .cs-heading h1 {font-size:26px}
+#content .cs-heading p {font-size:13px}
+#content .cs-layout:not(.st-blank) {grid-template-columns:clamp(190px,24cqw,255px) minmax(0,1fr)}
+#content .cs-layout.st-blank {display:block}
+#content .st-blank .cs-library {display:none}
+#content .st-prompt {
+  background:linear-gradient(115deg,#1d344c,#162a3b 63%,#163237);
+  border:1px solid #345366; border-radius:13px; padding:clamp(18px,3cqw,32px);
+}
+#content .st-overline {font-size:12px; font-weight:600; color:#95decf; margin-bottom:7px}
+#content .st-prompt h2 {font-size:clamp(19px,2.35cqw,24px)}
+#content .st-inline,#content .st-aids,#content .st-checks,#content .st-title {display:flex; align-items:center; flex-wrap:wrap; gap:8px}
+#content .st-inline {margin:16px 0 10px; max-width:770px}
+#content .st-inline input {flex:1; min-width:min(100%,230px); border-color:#466580; margin:0; height:42px; font-size:14px}
+#content .st-inline .btn {min-height:42px; padding-inline:18px; font-size:14px}
+#content .st-prompt p {font-size:13px; color:#b6c9dc; margin:0}
+#content .st-prompt a {color:var(--cs-accent); text-decoration:underline; text-underline-offset:3px}
+#content .st-title {justify-content:space-between; margin:22px 0 12px}
+#content .st-title h2 {font-size:17px}
+#content .st-title small {color:var(--cs-muted)}
+#content .st-templates {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px}
+#content .st-templates button {
+  display:flex; flex-direction:column; text-align:left; align-items:stretch; gap:11px;
+  background:var(--cs-paper); border:1px solid var(--cs-rule); color:var(--cs-ink);
+  font:inherit; overflow-wrap:anywhere; cursor:pointer; padding:16px 18px; border-radius:10px;
+}
+#content .st-templates button:hover {background:#1b2c40; border-color:#6186b1}
+#content .st-templates span {color:#a7ceff; font-size:12.5px; display:flex; align-items:center; justify-content:space-between; font-weight:550}
+#content .st-templates button:nth-child(3n+2) span {color:#8fe0ca}
+#content .st-templates button:nth-child(3n) span {color:#c9b9ff}
+#content .st-templates i {font-size:16px; color:var(--cs-muted); font-style:normal}
+#content .st-templates strong {font-weight:570; font-size:15px; line-height:1.55}
+#content .st-templates small {color:var(--cs-muted); font-size:12px; margin-top:auto}
+#content .st-aids {margin-bottom:12px}
+#content .st-checks {font-size:12px; line-height:1.55; gap:6px 14px; color:var(--cs-muted); margin:10px 0}
+#content .st-checks span::before {content:''; display:inline-block; margin-right:6px; border-radius:50%; width:5px; height:5px; background:#8bb6e5; vertical-align:middle}
+#content .st-references {display:grid; gap:10px}
+#content .st-references > div,#content .st-brief {
+  display:grid; gap:9px; justify-items:start; background:var(--cs-inset); border-radius:8px;
+  padding:14px; overflow-wrap:anywhere; white-space:pre-wrap; font-size:14px; line-height:1.75;
+}
+#content .st-references small {color:var(--cs-muted)}
+#content .st-questions {margin:0; padding-left:21px; line-height:1.8; overflow-wrap:anywhere}
+#content .cs-steps {display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); padding-inline:10px}
+#content .cs-steps button {font-size:13px; padding:11px 1px}
+#content .cs-article-head h2 {font-size:19px; line-height:1.5}
+#content .cs-article-head p {font-size:13px; overflow-wrap:anywhere}
+#content .cs-article-head > div {flex:1; min-width:min(100%,200px)}
+#content .cs-article-head .btn {flex:none}
+#content .cs-dialog .st-templates {grid-template-columns:repeat(2,minmax(0,1fr))}
+#content .cs-dialog .modal-head {position:sticky; top:0; z-index:2; background:var(--space-raised)}
+#content .cs-dialog-body {overflow-wrap:anywhere}
+@container content-studio (max-width:760px) {
+  #content .st-templates {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #content .cs-layout:not(.st-blank) {grid-template-columns:minmax(0,1fr)}
+  #content [data-cs-library] {max-height:160px}
+  #content .cs-library-filters {grid-template-columns:minmax(0,1fr) minmax(100px,.5fr)}
+  #content .cs-steps {padding-inline:5px; gap:1px}
+  #content .cs-steps button {padding-inline:0; font-size:12px}
+  #content .cs-steps {grid-template-columns:repeat(2,1fr) repeat(2,1.4fr) repeat(3,1fr)}
+}
+@container content-studio (max-width:480px) {
+  #content .st-templates, #content .cs-dialog .st-templates {grid-template-columns:minmax(0,1fr)}
+  #content .st-title {display:grid; gap:4px}
+  #content .st-title small {font-size:12px}
+  #content .st-inline input {font-size:13px}
+  #content .st-inline .btn {width:100%}
+  #content .cs-stage-body, #content .cs-article-head {padding:12px}
+}

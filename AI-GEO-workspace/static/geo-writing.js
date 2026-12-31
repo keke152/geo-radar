@@ -27,14 +27,41 @@
       outline:['先查授权主体和范围','对照供货及履约条款','售后与退出机制如何确认'],
       evidence:'可公开的授权文件、有效期、合作政策和售后流程',targets:['wechat_mp','wordpress']},
   ];
+  // Classification is intentionally deterministic and local. The user can edit every brief.
+  const themes = [
+    ['主体与授权', /授权|主体|所属|旗下|全称|隶属|商标|哪家.{0,3}(?:公司|企业)|谁[是来在负责运营]|公司.{0,5}关系|运营方|生产商|委托方|出品方|品牌方|资质|经营者|备案/, 0],
+    ['合作与渠道', /经销|代理|合作|招商|门店|供货|加盟|批发|分销|推广|展会|渠道|培训|入驻/, 5],
+    ['价格与规格', /价格|多少[钱元]|价目|单价|优惠|费用|成本|折扣|规格|容量|净含量|多大|多少钱|运费/, 2],
+    ['购买与售后', /售后|客服|退[货款换]|换货|保修|维修|发票|物流|发货|配送|正品|假货|真伪|防伪|哪里买|在哪买|购买|下单/, 6],
+    ['使用与限制', /保存|储存|保质期|怎么用|用法|使用|注意|食用|用量|怎么吃|适[用合]|禁忌|人群|风险|维护|保养|清洁|开封|温度/, 3],
+    ['产品与成分', /产品|原[材料]|配料|成分|菌株|配方|功能|说明书|材质|包装|特点|系列|版本|型号|参数|工艺|标准|检测|标签/, 7],
+    ['体验与案例', /体验|案例|实测|口碑|反馈|经历|用过|评价|亲测|测评|评测/, 4],
+    ['比较与选择', /比较|区别|差异|对比|哪[个种款]|怎么选|推荐|选购|替代|挑选|值得/, 1],
+    ['公开资料', /官网|官方|资料|原文|来源|公开|出处|公众号|报道|新闻|发布|记录|历史|视频|文章/, 8],
+    ['其他问题', null, 8],
+  ];
+  formats.push(
+    {name:'购买与售后',title:b=>b+'从哪里买，售后找谁？',question:b=>'买'+b+'前，怎么核对店铺和退换条件？',
+      outline:['核对店铺和经营主体','留好订单和商品凭证','按实际购买渠道处理售后'],
+      evidence:'店铺公示、授权范围、对应渠道的售后条款与日期',targets:['wechat_mp','zhihu']},
+    {name:'产品解读',title:b=>b+'的产品信息，包装上该看哪几处？',question:b=>'怎么核对'+b+'的配料、型号与执行标准？',
+      outline:['确定产品和批次','逐项对照标签与公开说明','区分标签事实与宣传表述'],
+      evidence:'实物标签、产品说明书与对应版本的检测报告',targets:['zhihu','wordpress']},
+    {name:'资料核查',title:b=>b+'的公开资料，在哪里可以查到？',question:b=>'哪些资料能核实'+b+'的公开说法？',
+      outline:['把问题拆成可核实的说法','找到发布机构、日期与原始出处','列出尚无公开依据的部分'],
+      evidence:'带发布日期的原始文件、发布机构及公开查询路径',targets:['wordpress','wechat_mp']}
+  );
+  function theme(query) {
+    return themes.find(([,test])=>!test || test.test(query))[0];
+  }
   function guide(profile) {
     const brand=clean(profile.brand_name || profile.brand,60)||'这个品牌';
     const category=clean(profile.business,36)||'这类产品';
     return formats.map(item=>({...item,title:item.title(brand,category),query:item.question(brand,category)}));
   }
   function match(query, profile) {
-    const index=[/品牌关系|运营|全称|品牌介绍|哪家企业|哪家公司|主体/,/怎么选|哪个好|比较|区别|推荐|哪款/,/价格|单价|多少钱|规格|费用|优惠|渠道价/,/怎么用|使用|注意|保存|说明书|食用|用法|储存|保养|清洁|维护|怎么吃|能不能吃|可以吃|适用|用量|注意事项|有什么风险|禁忌/,/案例|体验|经历|用过|反馈/,/合作|经销|批发|代理|门店|加盟|招商/].findIndex(pattern=>pattern.test(query));
-    return guide(profile)[index<0 ? 1 : index];
+    const key=theme(query);
+    return guide(profile)[themes.find(([label])=>label===key)[2]];
   }
   function brief(item, context) {
     const query=clean(item.query||item.keyword,240);
@@ -50,6 +77,32 @@
       ].join('\n')
     };
   }
+  function researchBrief(rows,context,scope,action) {
+    const first=rows[0], angle=match(first.query,context);
+    const brand=clean(context.brand||context.brand_name,48);
+    const result=brief({...angle,query:first.query,title:first.query},context);
+    const domains=[...new Set(rows.flatMap(r=>r.domains))].slice(0,5);
+    const platforms=[...new Set(rows.map(r=>context.research.platforms[r.platform]))];
+    const focus=theme(first.query);
+    if (rows.length>1 && focus!=='其他问题' && rows.every(row=>theme(row.query)===focus)) {
+      result.title=(brand ? brand+' · ' : '')+focus+'常见问题';
+    }
+    result.brief+='\n'+[
+      '监测范围 · '+scope+' · '+platforms.join('、'),
+      ...rows.slice(1).map(r=>'子问句 · '+clean(r.query,240)),
+      '写作重点 · '+action,
+      domains.length?'待查域名 · '+domains.join('、')+'。这些域名出现在回答里，引用前请核对原文。':'请先找到可公开核对的原始资料。',
+      '涉及品牌与企业关系时，核实企业全称和实际角色，分清品牌方、生产方、销售方与授权方。'
+    ].join('\n');
+    return result;
+  }
+  function questions(article) {
+    const lines=String(article.brief||'').split(/\r?\n/).filter(v=>v.startsWith('子问句 · '));
+    return [...new Set([article.query,...lines.map(v=>v.slice('子问句 · '.length))].map(v=>clean(v,240)).filter(Boolean))].slice(0,5);
+  }
+  function faq(items) {
+    return items.map(q=>'### '+q+'\n\n{{直接回答，并注明适用条件和已核实的来源。}}').join('\n\n');
+  }
   function outline(article,profile) {
     const q=clean(article.query||article.title,240);
     const plan=guide(profile).find(angle=>(article.brief || '').split('\n').some(line=>line.startsWith('写法：'+angle.name+'。'))) || match(q,profile);
@@ -57,8 +110,11 @@
       '用一个具体场景解释读者面对的选择。','写清可复核的步骤，紧跟来源名称和日期。','交代边界和例外，说明如何进一步核实。'
     ][i]+'}}');
     return ['# '+clean(article.title,160),'{{直接回答「'+q+'」，说明适用对象和条件。}}',...sections,
-      '## 常见问题\n\n### '+q+'\n\n{{给出能独立阅读的简短答案。}}',
+      '## 常见问题\n\n'+faq(questions(article)),
       '## 参考来源\n\n- {{'+plan.evidence+'，填写可核实的原文和日期。}}'].join('\n\n');
   }
-  window.GeoWriting={guide,brief,outline};
+  function direction(query,profile) {
+    return '建议核对　'+match(query,profile).evidence+'。';
+  }
+  window.GeoWriting={guide,direction,brief,outline,theme,researchBrief,questions,faq};
 })();

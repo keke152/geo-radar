@@ -6,6 +6,8 @@ from content_studio import (
     BEIJING, _facts, _fact_evidence, _facts_fingerprint, _platforms, _profile, _progress,
 )
 from geo_signals import build_signals
+from geo_research import ResearchIndex
+from visibility_compare import project_competitors
 from geo_publications import publication_report
 from storage import db
 
@@ -25,6 +27,9 @@ def _articles(conn, fingerprint):
             post.pop("snapshot", None)
         yield {key: article[key] for key in ("id", "title", "query", "platforms", "plans", "publications")} | {
             "progress": progress, "approvals": dict.fromkeys(valid, True),
+            "subquestions": [line.removeprefix("子问句 · ").strip()
+                             for line in article.get("brief", "").splitlines()
+                             if line.startswith("子问句 · ")][:4],
         }
 
 
@@ -37,6 +42,7 @@ def operations(days):
         facts = _facts(conn)
         profile = _profile(conn)
         articles = list(_articles(conn, _facts_fingerprint(facts)))
+        peers, conflict = project_competitors(conn, profile)
         tasks = [dict(row) for row in conn.execute(
             """SELECT id,platform,channel,mode,keyword,prompt,status,answer,metrics,reviewed,sent_at,created_at
                FROM tasks WHERE deleted_at IS NULL AND channel='web' AND status='completed'
@@ -45,12 +51,19 @@ def operations(days):
             (start, today.isoformat()),
         )]
     # The workbench filters and paginates all question summaries locally.
-    signals = build_signals(tasks, profile, days=days, today=today, limit=None)
+    research = ResearchIndex(profile, peers, conflict)
+    signals = build_signals(tasks, profile, days=days, today=today, limit=None,
+                            observe=research.observe, named_terms=research.named_terms)
     publication = publication_report(articles, tasks, days=days, today=today)
     by_question = {}
     for item in articles:
         if item["query"].strip():
             by_question.setdefault(item["query"].strip(), item["id"])
+    # Prefer an article dedicated to this question, then the latest related brief.
+    for item in articles:
+        for question in item["subquestions"]:
+            if question:
+                by_question.setdefault(question, item["id"])
     for row in signals["opportunities"] + signals["directed"]:
         row["article_id"] = by_question.get(row["keyword"].strip())
     pipeline = {}
@@ -65,5 +78,6 @@ def operations(days):
         "business": profile.get("business") or "",
         "has_facts": _fact_evidence(facts),
         "platforms": {key: item["name"] for key, item in _platforms().items()},
+        "research": research.result(by_question),
         "signals": signals, "publication": publication, "pipeline": pipeline,
     }

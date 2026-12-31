@@ -143,6 +143,29 @@ def _current_facts(facts):
     return "\n".join(lines).strip()
 
 
+def _reference_cards(facts):
+    """Extract dated, sourced entries from the studio's quick-add table only."""
+    active = False
+    seen = set()
+    for line in _current_facts(facts).splitlines():
+        line = line.strip()
+        if not (line.startswith('|') and line.endswith('|')):
+            active = False
+            continue
+        cells = tuple(s.strip() for s in line[1:-1].split('|'))
+        if '有效期至' in cells:
+            active = cells == ('可公开事实', '来源', '有效期至')
+            continue
+        if not active or len(cells) != 3 or cells in seen:
+            continue
+        statement, source, expires = cells
+        if (not all(cells) or re.search(r'待核实|待补|待确认|未核实|\{\{', line)
+                or any(re.fullmatch(r'[-:—…\s]+', v) for v in cells)):
+            continue
+        seen.add(cells)
+        yield {'statement': statement, 'source': source, 'expires': expires}
+
+
 def _facts_fingerprint(facts):
     return sha256(_current_facts(facts).encode()).hexdigest()
 
@@ -199,7 +222,7 @@ def workspace():
             inputs = {key: json.loads(summary.pop(key)) for key in ("artifacts", "approvals", "plans", "states")}
             summary["progress"] = _progress(summary["platforms"], **inputs)
             summaries.append(summary)
-        return {"facts": facts, "profile": _profile(connection),
+        return {"facts": facts, "profile": _profile(connection), "references": list(_reference_cards(facts)),
                 "platforms": list(_platforms().values()), "articles": summaries}
 
 

@@ -6,7 +6,9 @@
   const rate = (n,total) => total ? (100*n/total).toFixed(1).replace(/\.0$/,'')+'%' : '—';
   const num = n => n.toLocaleString('zh-CN');
   let report, ticket = 0, days = 30, page = 0, tab = '', search = '', pipelineFilter = '';
+  let researchSummary = null;
   const size = 5;
+  const isSource = () => location.hash==='#sources';
   const button = (action,text,primary=false,index='') =>
     '<button type="button" class="btn small'+(primary?' primary':'')+'" data-go="'+action+'" data-index="'+index+'">'+text+'</button>';
   const labelDate = value => {
@@ -16,7 +18,7 @@
   const read = id => '<button class="go-link" type="button" data-task="'+E(id)+'">查看回答</button>';
   const entry = (label,value,note,style='') => '<div class="go-stat '+style+'"><span>'+label+'</span><strong>'+value+'</strong><small>'+note+'</small></div>';
   root.innerHTML = '<div class="page-heading"><div><h1>GEO 运营</h1><p class="muted" data-go-period>从读者的问题出发，补齐可核实的品牌内容。</p></div>' +
-    '<div class="actions"><select aria-label="观测时间" data-go-days>'+[7,30,90].map(n=>'<option value="'+n+'"'+(days===n?' selected':'')+'>近 '+n+' 天</option>').join('')+
+    '<div class="actions"><select aria-label="观测时间" data-go-days>'+[1,7,30,90].map(n=>'<option value="'+n+'"'+(days===n?' selected':'')+'>'+(n===1?'今天':'近 '+n+' 天')+'</option>').join('')+
     '</select>'+button('refresh','刷新')+button('copy','复制运营简报',true)+'</div></div>' +
     '<p class="go-message" role="status"></p><div data-go-body></div>';
   const body = root.querySelector('[data-go-body]');
@@ -24,14 +26,32 @@
   function render() {
     const s=report.signals, pub=report.publication;
     root.querySelector('[data-go-period]').textContent=(report.brand || '当前项目')+'  ·  '+s.start_date+' 至 '+s.end_date+'  ·  北京时间';
-    body.innerHTML='<section class="go-stats" aria-label="观测期表现">'+
+    const sources=isSource();
+    const title=sources?'来源分析':'GEO 运营';
+    root.setAttribute('aria-label',title);
+    root.querySelector('h1').textContent=title;
+    root.querySelector('[data-go="copy"]').textContent=sources?'复制来源简报':tab==='research'?'复制选题简报':'复制运营简报';
+    const labels = {research:'选题机会',opportunities:'复测清单',directed:'核查清单',guide:'写作指南',publication:'发布复盘'};
+    const tabs=sources?'':'<div class="go-tabs" role="group" aria-label="运营视图">'+Object.entries(labels).map(([id,label])=>
+      '<button type="button" data-go="tab" data-index="'+id+'" aria-pressed="'+(tab===id)+'">'+label+'</button>').join('')+'</div>';
+    researchSummary=null;
+    if (sources || tab==='research') {
+      body.innerHTML=tabs+'<div data-go-research></div>';
+      if (!report.research) {
+        body.innerHTML+='<p>请重启本地后台，再刷新以查看选题与来源分析。</p>';
+        return;
+      }
+      researchSummary=window.GeoResearch.mount(body.querySelector('[data-go-research]'),report,sources,entry);
+      return;
+    }
+    body.innerHTML=tabs+'<section class="go-stats" aria-label="观测期表现">'+
       entry('自然提及率',rate(s.mentions,s.natural),s.natural?num(s.mentions)+' / '+num(s.natural)+' 条自然回答':'暂无自然样本','go-accent')+
       entry('出现官网链接',num(s.official_links),'按自然回答计数')+
       entry('登记发布',num(pub.published),'按发布平台分别计数')+
       entry('原文链接出现',num(pub.linked),'已核对的网页回答','go-positive')+
-      '</section><div class="go-layout"><article class="go-board"><div class="go-tabs" role="group" aria-label="运营视图"></div>'+
+      '</section><div class="go-layout"><article class="go-board">'+
       '<div class="go-content"></div></article><div class="go-side"></div></div>'+
-      '<details class="go-notes"><summary>这些数字怎么计算</summary><p>自然提及率 = 出现品牌名的自然回答数 ÷ 已核对的自然回答数。只统计消费端网页，排除指名提问、指定来源、资料研读和连续会话。官网链接按当前项目域名匹配。</p>'+
+      '<details class="go-notes"><summary>这些数字怎么计算</summary><p>自然提及率 = 出现品牌名的自然回答数 ÷ 已核对的自然回答数。只统计消费端网页，排除指名提问（含已配置的竞品）、指定来源、资料研读和连续会话。官网链接按当前项目域名匹配。</p>'+
       '<p>内容机会来自本项目的监测样本，同一问题合并统计。样本数仅代表监测次数。链接出现只说明回答里出现了登记过的文章网址，不能据此判断推荐、收录或因果关系。</p></details>';
     renderSide();
     views();
@@ -48,16 +68,13 @@
       '<section class="go-pipeline"><div class="go-between"><h2>稿件进度</h2><a href="#content">工作室 ↗</a></div><p>全部时间 · 共 '+count+' 篇</p>'+
       '<div class="go-pipe-states">'+rows.map(([key,row])=>'<button type="button" data-go="pipeline" data-index="'+key+'" aria-pressed="'+(pipelineFilter===key)+'"><strong>'+row.count+'</strong>'+keys[key]+'</button>').join('')+'</div>'+
       (pending.length ? pending.map((item,i)=>'<button class="go-resume" type="button" data-go="resume" data-index="'+i+'">'+E(item.title)+' <span>→</span></button>').join('') :
-        '<p>'+(selected?'此进度暂无稿件。':count?'所有稿件均已登记发布。':'还没有稿件，可以从选题指南开始。')+'</p>')+
+        '<p>'+(selected?'此进度暂无稿件。':count?'所有稿件均已登记发布。':'还没有稿件，可以从写作指南开始。')+'</p>')+
       '<div class="go-between go-tools">'+button('facts','品牌事实库')+button('new','＋ 新建文章')+'</div></section>';
   }
   function views() {
-    const labels = {opportunities:'自然发现',directed:'指名与核查',guide:'选题指南',publication:'发布复盘'};
-    root.querySelector('.go-tabs').innerHTML = Object.entries(labels).map(([id,title])=>
-      '<button type="button" data-go="tab" data-index="'+id+'" aria-pressed="'+(tab===id)+'">'+title+'</button>').join('');
     const panel = root.querySelector('.go-content');
     if (tab==='guide') {
-      panel.innerHTML='<div class="go-intro"><h2>这篇文章，读者看完能做什么？</h2><p>六种写法按当前品牌拟题。选一种生成可编辑简报，保存前可以调整发布平台。</p></div>'+
+      panel.innerHTML='<div class="go-intro"><h2>这篇文章，读者看完能做什么？</h2><p>选一种写法生成简报，保存前可以调整主问句和发布平台。</p></div>'+
         '<div class="go-guide">'+window.GeoWriting.guide(report).map((row,i)=>
           '<button type="button" data-go="topic" data-index="'+i+'"><span>'+row.name+' <b>↗</b></span><strong>'+E(row.title)+'</strong><small>准备材料 · '+E(row.evidence)+'</small></button>').join('')+'</div>';
       return;
@@ -80,8 +97,8 @@
     const view = root.querySelector('.go-rows');
     if (!rows.length) {
       view.innerHTML='<div class="go-empty"><h3>'+(search?'没有匹配的问题':'这段时间没有可列出的内容缺口')+'</h3><p>'+
-        (search?'换个关键词试试。':'可以扩大时间范围，或从选题指南中选择一篇实用内容。')+'</p>'+
-        (search?button('clear','清空筛选'):button('tab','查看选题指南',false,'guide'))+'</div>';
+        (search?'换个关键词试试。':'可以扩大时间范围，或从写作指南中选择一篇实用内容。')+'</p>'+
+        (search?button('clear','清空筛选'):button('tab','查看写作指南',false,'guide'))+'</div>';
       return;
     }
     view.innerHTML = rows.slice(page*size,page*size+size).map(({item,i})=>
@@ -128,7 +145,14 @@
   }
   async function loadReport() {
     const request=++ticket;
-    const valid=()=>request===ticket && location.hash==='#operations' && !window.WorkspaceProjects?.state.stale;
+    const route=location.hash;
+    const valid=()=>request===ticket && location.hash===route && !window.WorkspaceProjects?.state.stale;
+    root.querySelector('h1').textContent=isSource()?'来源分析':'GEO 运营';
+    if (root.dataset.route!==route) {
+      body.replaceChildren();
+      root.dataset.route=route;
+      root.querySelector('[data-go-period]').textContent='正在读取网页回答';
+    }
     const copy = root.querySelector('[data-go="copy"]');
     copy.disabled=true;
     message('正在汇总当前项目…');
@@ -140,7 +164,7 @@
       if (!valid()) return;
       report = result;
       report.publication = normalizePublication(result.publication);
-      if (!tab) tab=report.signals.opportunities.length?'opportunities':report.signals.directed.length?'directed':'guide';
+      if (!tab) tab=report.research?'research':'opportunities';
       page=0; search='';
       render();
       copy.disabled=false;
@@ -189,14 +213,14 @@
       if(!report) return;
       window.WorkspaceProjects.assertCurrent();
       if(action==='copy') {
-        const text=brief();
-        try { await navigator.clipboard.writeText(text); toast('已复制三点运营简报'); }
+        const text=researchSummary ? researchSummary() : brief();
+        try { await navigator.clipboard.writeText(text); toast('已复制'+b.textContent.slice(2)); }
         catch {
-          showModal('复制运营简报','<textarea rows="9" readonly id="go-copy-text">'+E(text)+'</textarea>');
+          showModal(b.textContent,'<textarea rows="9" readonly id="go-copy-text">'+E(text)+'</textarea>');
           document.getElementById('go-copy-text').select();
         }
       }
-      if(action==='tab') {tab=i;page=0;search='';views();}
+      if(action==='tab' && tab!==i) {tab=i;page=0;search='';render();}
       if(action==='clear'){page=0;search='';views();root.querySelector('[data-go-search]')?.focus();}
       if(action==='pipeline'){pipelineFilter=pipelineFilter===i?'':i;renderSide();}
       if(action==='next'||action==='prev'){
@@ -240,7 +264,7 @@
   });
   root.querySelector('[data-go-days]').onchange=event=>{days=Number(event.target.value);loadReport();};
   const prior=window.onWorkspaceView;
-  window.onWorkspaceView=name=>{prior?.(name);if(name==='operations') loadReport();};
-  window.addEventListener('workspace-project-changed',()=>{ticket++;report=null;body.replaceChildren();});
-  if(location.hash==='#operations')loadReport();
+  window.onWorkspaceView=name=>{prior?.(name);if(name==='operations'||name==='sources') loadReport();};
+  window.addEventListener('workspace-project-changed',()=>{ticket++;report=null;researchSummary=null;body.replaceChildren();});
+  if(location.hash==='#operations'||isSource())loadReport();
 })();

@@ -3,6 +3,7 @@
   if (!root) return;
 
   const base = '/api/content-studio';
+  const tools = window.StudioTools;
   const stages = [
     ['topics', '选题'], ['master', '主稿'], ['schema', '结构化'],
     ['variant', '平台稿'], ['review', '审核'], ['publish', '分发'], ['retro', '复盘'],
@@ -40,7 +41,7 @@
   root.innerHTML = [
     '<div class="cs-heading">',
     '  <div><h1>内容工作室</h1><p>围绕真实问题写出品牌主稿，再按平台改稿、审核与分发。</p></div>',
-    '  <div class="cs-actions"><a class="btn" href="#operations">选题与复盘</a><button type="button" class="btn" data-cs-action="facts">品牌事实库</button>',
+    '  <div class="cs-actions"><button type="button" class="btn" data-cs-action="templates">写作模板</button><button type="button" class="btn" data-cs-action="facts">品牌事实库</button>',
     '  <button type="button" class="btn primary" data-cs-action="new">＋ 新建文章</button></div>',
     '</div>',
     '<p class="cs-feedback" data-cs-feedback role="status"></p>',
@@ -166,6 +167,14 @@
 
   function render() {
     renderLibrary();
+    const empty = workspace && !workspace.articles.length;
+    find('.cs-layout').classList.toggle('st-blank', Boolean(empty));
+    find('[data-cs-action="templates"]').hidden = Boolean(empty);
+    if (empty) {
+      work.innerHTML = tools.start(workspace);
+      availableActions();
+      return;
+    }
     if (!workspace || !article) {
       work.innerHTML = '<section class="cs-paper cs-empty"><h2>' + (workspace ? '从一篇主稿开始' : '内容工作室') +
         '</h2><p>' + (workspace ? '新建文章，填写要回答的问题和目标平台。' : '正在读取当前品牌的内容工作区。') + '</p>' +
@@ -255,7 +264,8 @@
       '>' + E(item.name + (item.model ? ' · ' + item.model : '')) + '</option>').join('');
     panel.innerHTML = stageHead(stageLabel, hints[stage]) + (stage === 'variant' ? platformGuidance(platformInfo(platform)) : '') +
       (stage === 'retro' ? renderMetrics() : '') +
-      (['master', 'variant'].includes(stage) ? '<div data-cs-checks></div>' : '') +
+      (['topics','master','variant'].includes(stage) ? tools.helper(article,stage) : '') +
+      (['master', 'variant'].includes(stage) ? '<div data-st-coverage></div><div data-cs-checks></div>' : '') +
       '<label class="cs-editor-label">阶段产出<textarea data-cs-editor data-cs-lock rows="14" maxlength="100000" placeholder="' +
       (stage === 'schema' ? '输入或粘贴结构化 JSON。' : '输入草稿，或把生成的内容粘贴到这里。') + '">' + E(text) +
       '</textarea></label><div class="cs-editor-footer"><p data-cs-draft-note>' + (text !== original ? '有草稿尚未保存' : text ? '已保存' : '尚无产出') +
@@ -274,6 +284,7 @@
     clearTimeout(checksTimer);
     const target = find('[data-cs-checks]');
     if (!target || !article || !window.GeoEditorChecks) return;
+    find('[data-st-coverage]').innerHTML = tools.coverage(article,find('[data-cs-editor]').value,workspace.profile);
     const open = Boolean(target.querySelector('details[open]'));
     target.innerHTML = window.GeoEditorChecks.render({
       text: find('[data-cs-editor]').value, query: article.query, step: stage, open,
@@ -604,6 +615,62 @@
     }
     if (action === 'new' || action === 'edit') { articleForm(action === 'edit'); return; }
     if (action === 'facts') { showFacts(); return; }
+    if (action === 'quick') {
+      const input=find('[data-st-question]');
+      if (!input.value.trim()) {input.focus();feedback('请先写下一个读者会问的问题。', true);return;}
+      articleForm(false,window.GeoWriting.brief({query:input.value},workspace.profile));
+      return;
+    }
+    if (action === 'templates') { showDialog('选择写作模板',tools.templates(workspace));return; }
+    if (action === 'template') {
+      const plan=window.GeoWriting.guide(workspace.profile)[button.dataset.index];
+      articleForm(false,window.GeoWriting.brief(plan,workspace.profile));
+      return;
+    }
+    if (action === 'brief' && article) {showDialog('写作简报',tools.brief(article));return;}
+    if (action === 'references' && article && stage==='master') {
+      if (factsDraft!==null) {showFacts();feedback('请先处理尚未保存的事实库草稿。');return;}
+      await perform(async()=>{
+        const started=epoch;
+        const current=await api(base);
+        if (started!==epoch || location.hash!=='#content') return;
+        if (current.facts!==workspace.facts) throw new Error('事实库已在其他页面更新，请保存当前稿件后刷新。');
+        workspace.references=current.references||[];
+        showDialog('引用有出处的事实',tools.referenceList(workspace.references));
+      });
+      return;
+    }
+    if (action === 'topic-list' && stage==='topics') {
+      const editor=find('[data-cs-editor]');
+      if (editor.value.trim()) return feedback('选题已有内容，已保留。可以打开写作简报查看原问题。',true);
+      editor.value=tools.topicList(article,workspace);
+      editor.dispatchEvent(new Event('input',{bubbles:true}));
+      editor.focus();
+      feedback('已填入选题和平台写法，编辑后请保存。');
+      return;
+    }
+    if ((action==='cite' || action==='faq') && article && stage==='master') {
+      const editor=find('[data-cs-editor]');
+      let block;
+      if (action==='cite') {
+        const ref=workspace.references[button.dataset.index];
+        if (!ref || !tools.available(ref)) return feedback('这条事实已过期，请核对有效期。',true);
+        block=ref.statement+'\n\n来源 · '+ref.source;
+        if (editor.value.includes(block)) return feedback('这条事实已在主稿中。');
+      } else {
+        const missing=tools.missing(article,editor.value);
+        if (!missing.length) return feedback('稿中已包含简报中的全部问题原句。');
+        block=(/^## 常见问题\s*$/m.test(editor.value)?'':'## 常见问题\n\n')+window.GeoWriting.faq(missing);
+      }
+      if (editor.value.length+block.length+2>editor.maxLength) return feedback('主稿接近长度上限，请整理正文后再试。',true);
+      if (dialog.open) dialog.close();
+      editor.setRangeText((editor.value?'\n\n':'')+block,editor.value.length,editor.value.length,'end');
+      editor.dispatchEvent(new Event('input',{bubbles:true}));
+      editor.focus();
+      editor.scrollTop=editor.scrollHeight;
+      feedback('已追加到主稿末尾，核对后请保存。');
+      return;
+    }
     if (action === 'append-fact') {
       const fields = find('[data-cs-form="facts"]').elements;
       const cell = key => fields[key].value.trim().replaceAll('|', '｜');
@@ -774,6 +841,12 @@
     }, editing ? '稿件设置已保存。' : '稿件已创建。');
   });
 
+  root.addEventListener('keydown',event=>{
+    if (event.key==='Enter' && !event.isComposing && event.target.matches('[data-st-question]')) {
+      event.preventDefault();
+      find('[data-cs-action="quick"]').click();
+    }
+  });
   find('[data-cs-search]').addEventListener('input', renderLibrary);
   find('[data-cs-status]').addEventListener('change', renderLibrary);
 

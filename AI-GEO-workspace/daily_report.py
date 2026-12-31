@@ -4,7 +4,7 @@ import unicodedata
 from datetime import date, datetime
 
 from config import PLATFORMS
-from domain import analyze, name_present
+from domain import analyze, company_names, name_present
 from insights import CST
 from storage import db, get_meta, set_meta
 
@@ -39,7 +39,7 @@ def save_daily_notes(day, work, next_steps):
 def _joint_example(task, analysis, profile):
     # Keep full prompts and answers out of the report payload.
     prompt = task['prompt'] or ''
-    names = [profile['company_name'], *profile.get('aliases', [])]
+    names = company_names(profile)
     return {
         'task_id': task['id'],
         'title': ' '.join(task['keyword'].split()),

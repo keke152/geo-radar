@@ -10,6 +10,30 @@
 
 [界面预览](#界面预览) · [核心能力](#核心能力) · [快速开始](#快速开始) · [完整使用说明](AI-GEO-workspace/README.md) · [架构与指标](AI-GEO-workspace/docs/architecture.md)
 
+## 2.4.0 · 从监测回答到写作简报
+
+左侧「品牌与内容」把选题、查来源和写稿放在一起。「AI 提问监测」保留任务、统计、关键词、记录和计划。「工作区」可以管理资料、平台和设置。
+
+1. **找值得补写的问题。** 打开「GEO 运营 → 选题机会」，按时段、平台和问法筛选。选择「提品牌，未提企业」或「提品牌，缺企业全称」，再点「主体与授权」查看原回答。配置竞品后，还能筛出提到竞品却没提本品牌的回答。
+2. **核实来源。** 「来源分析」列出回答正文里的域名、平台分布和对应原问题。每条回答的同一域名只算一次，排除问题自带的相同网址。占比以筛选后含链接的回答为分母，一条回答可涉及多个域名。网址出现不能证明平台引用、推荐或收录。
+3. **生成简报。** 每个主题或域名会优先从不同平台预选最多三个尚未关联稿件的问题。可改选一至五题，展开已选问题指定主问句。点「生成写作简报」后，核对结构、资料要求和目标平台，再创建本地稿件。切换分组或筛选会重新预选。
+4. **写稿与复查。** 「内容工作室」也可以直接输入读者问题，或使用九种模板。选题清单只填空白稿，主稿可以追加未覆盖的问题和带出处、在有效期内的事实。正文检查仅匹配文字。发布后登记原文网址，在「发布复盘」查看相关回答。
+
+企业简称与品牌名称或别名完全重名时，只按品牌统计。企业全称单独匹配，原设置与历史回答保持不变。选题按问题中的关键词归类，回答数只代表本项目的观测量。自然发现排除指名与指定来源的核查问题，运营页还会排除点名已配置竞品的问题。
+
+下面三张截图使用虚构的咖啡器具项目。生成简报不请求模型，也不会自动发问或发布文章。
+
+![GEO 运营与选题机会](AI-GEO-workspace/docs/images/geo-operations.png)
+
+<details>
+<summary>查看来源分析与内容工作室</summary>
+
+![来源分析与平台分布](AI-GEO-workspace/docs/images/geo-sources.png)
+
+![内容工作室与写作模板](AI-GEO-workspace/docs/images/studio-templates.png)
+
+</details>
+
 ## 2.3.0 · 对比品牌、企业和竞品的提及率
 
 在「统计」选好时段、平台、通道和统计范围，再打开「提及对比」。只读取当前项目中已核对的回答。今天与昨天比较到同一时刻，近 7 天与此前 7 天对比，选择某个小时则对比前一天的同一时段。变化以百分点表示，缺少样本时显示「—」。
@@ -47,8 +71,6 @@
 ## 2.2.1 · 云端工作台与内容工作室
 
 从「GEO 运营」查看品牌在回答中的出现情况，打开原问题生成写作简报。在「内容工作室」核对品牌事实、写稿、审核、登记发布并安排复测。提问监测与文章创作分别保存。
-
-![GEO 运营工作台演示](AI-GEO-workspace/docs/images/geo-operations.png)
 
 每日计划可以按原主题、平台和题量生成新问题，也可以复用固定题目。计划清单分别展示入队、实际发送、完成与待处理数量。切换到云端后，只保留一端调度。
 
@@ -209,7 +231,7 @@ AI-GEO-workspace/
 └─ docs/                       架构、使用说明与界面截图
 ```
 
-2.2.4 在 Windows 上通过 **429 项 Python 测试**、**15 组离线检查脚本**和 **7 项 Node.js 测试**。其中日报和关键词有 22 项浏览器测试，覆盖自动切日、草稿隔离、问题去重、复制与回看。离线测试使用演示数据，未向真实 AI 平台发送问题。
+2.4.0 在 Windows 上通过 **442 项 Python 测试**、**17 组离线检查脚本**和 **7 项 Node.js 测试**。新增检查覆盖企业简称重名、域名去重、选题简报、事实有效期、稿件关联和草稿保留。浏览器测试使用隔离数据，未向真实 AI 平台发送问题或发布文章。
 
 ```powershell
 # 在 AI-GEO-workspace 目录执行
@@ -217,6 +239,9 @@ AI-GEO-workspace/
 .\.venv\Scripts\python tests\ui_submission_checks.py
 .\.venv\Scripts\python tests\connection_wizard_checks.py
 .\.venv\Scripts\python tests\daily_report_checks.py
+.\.venv\Scripts\python tests\geo_operations_checks.py
+.\.venv\Scripts\python tests\editorial_checks.py
+.\.venv\Scripts\python tests\visibility_compare_checks.py
 node --test tests\editor_checks.js
 .\.venv\Scripts\python tests\showcase_capture.py
 ```

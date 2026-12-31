@@ -116,12 +116,38 @@ class ContentStudioTests(unittest.TestCase):
                  storage.now(), storage.now(), storage.now()))
         observed = report()
         self.assertEqual(observed['signals']['opportunities'][0]['article_id'], article['id'])
+        self.assertEqual(observed['research']['rows'][0]['article'], article['id'])
+        self.assertEqual(observed['research']['rows'][0]['domains'], ['example.org'])
+        self.assertNotIn('参考原文 ', json.dumps(observed['research'], ensure_ascii=False))
         self.assertEqual(observed['publication']['linked_answers'], 1)
         self.assertEqual(observed['publication']['posts'][0]['task_id'], task_id)
         self.assertEqual(observed['publication']['window_with_metrics'], 1)
         with storage.db() as conn:
             conn.execute('UPDATE tasks SET deleted_at=? WHERE id=?', (storage.now(), task_id))
         self.assertEqual(report()['publication']['linked_answers'], 0)
+
+    def test_research_maps_a_brief_to_its_subquestions_and_separates_named_competitors(self):
+        storage.set_meta('visibility_competitors', [['阳关']])
+        question = '阳关的门店交接单有哪些项目？'
+        result = self.client.post(ROOT + '/articles', json={
+            'title':'交接指南', 'query':'如何记录交接时间？', 'platforms':['wordpress'],
+            'brief':'内部写作要求\n子问句 · ' + question, 'request_key':storage.ident(),
+        })
+        self.assertEqual(result.status_code, 201, result.text)
+        with storage.db() as conn:
+            conn.execute("""INSERT INTO tasks
+                (id,batch_id,platform,channel,mode,keyword,prompt,status,answer,reviewed,sent_at,created_at,updated_at)
+                VALUES(?,?,?,'web','visibility',?,?,'completed',?,1,?,?,?)""",
+                (storage.ident(), storage.ident(), 'doubao', question, question, '阳关的做法',
+                 storage.now(), storage.now(), storage.now()))
+        observed = self.client.get(ROOT + '/operations?days=7').json()
+        sample = observed['research']['rows'][0]
+        self.assertEqual(sample['article'], result.json()['id'])
+        self.assertEqual(sample['rivals'], ['阳关'])
+        self.assertFalse(sample['natural'])
+        self.assertEqual(observed['signals']['natural'], 0)
+        self.assertEqual(observed['signals']['directed'][0]['article_id'], result.json()['id'])
+        self.assertNotIn('内部写作要求', json.dumps(observed, ensure_ascii=False))
 
     def test_preview_renders_current_text_without_modifying_workspace(self):
         article = self.create()

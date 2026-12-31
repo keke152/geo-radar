@@ -59,7 +59,7 @@ def _summarize(groups, has_brand, has_domain, limit):
     return samples, mentions, links, len(gaps), [row for _, row in gaps[:limit]]
 
 
-def build_signals(tasks, profile, days=30, today=None, *, limit=MAX_QUESTIONS):
+def build_signals(tasks, profile, days=30, today=None, *, limit=MAX_QUESTIONS, observe=None, named_terms=()):
     """Group comparable, reviewed observations by exact question in Beijing time.
 
     reviewed matches the all-answer scope. Natural and directed samples exclude
@@ -88,6 +88,11 @@ def build_signals(tasks, profile, days=30, today=None, *, limit=MAX_QUESTIONS):
             continue
         reviewed += 1
         kind = info['natural_reason']
+        # Keep the editorial detail lists and the topic explorer on the same population.
+        if kind == 'eligible' and named_terms and any(
+            name_present(task.get(field) or '', named_terms) for field in ('keyword', 'prompt')
+        ):
+            kind = 'branded'
         if kind == 'eligible':
             target = natural
             kind = 'natural'
@@ -96,6 +101,8 @@ def build_signals(tasks, profile, days=30, today=None, *, limit=MAX_QUESTIONS):
         else:
             continue
         analysis = info['analysis']
+        if observe is not None:
+            observe(task, stamp, kind, analysis)
         target[task['keyword'].strip()].append(_Sample(
             stamp, task['id'], task['platform'], kind,
             analysis['brand_name_mentioned'], analysis['official_link_present'],

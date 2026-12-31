@@ -13,8 +13,14 @@ def name_present(text,names):
  return any(len(value)>=2 and value in normalized for name in names if name
             for value in [normalized_name(name)])
 
+def company_names(profile):
+ # Legacy profiles may have copied brand aliases into company abbreviations.
+ # Keep the legal name and the user's settings intact, excluding exact collisions only.
+ brand={normalized_name(value) for value in brand_names(profile) if value}
+ return [profile.get('company_name',''),*(v for v in profile.get('aliases',[]) if v and normalized_name(v) not in brand)]
+
 def analyze(answer,profile):
- names=[profile['company_name'],*profile.get('aliases',[])]
+ names=company_names(profile)
  company=name_present(answer,names)
  brand=name_present(answer,brand_names(profile))
  company_matches=list(dict.fromkeys(name for name in names if name and name_present(answer,[name])))

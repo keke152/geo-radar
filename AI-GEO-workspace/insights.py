@@ -4,7 +4,7 @@ import re
 from datetime import date, datetime, time, timedelta, timezone
 from itertools import islice
 from config import PLATFORMS
-from domain import analyze, brand_hint
+from domain import analyze, brand_hint, company_names
 
 CST = timezone(timedelta(hours=8))
 
@@ -226,7 +226,7 @@ def build_insights(tasks, profile, days=30, channel='web', platform='all', start
             'trend': list(trend.values()), 'hourly_trend': list(hourly_trend.values()),
             'questions': list(questions.values()), 'evidence': eligible[:30],
             'comparison': comparison_rows, 'comparison_pagination': pagination,
-            'matching_rules':{'company_names':[profile['company_name'],*profile.get('aliases',[])],
+            'matching_rules':{'company_names':company_names(profile),
                               'brand_names':[profile.get('brand_name',''),*profile.get('brand_aliases',[])],
                               'rule':'只分析保存的回答，不把问题或思考过程作为品牌推荐；忽略空白、间隔点和Markdown强调符号，按当前名称/别名匹配。'},
             'task_count': sum(status_counts.values()), 'statuses': status_counts, 'excluded': excluded, 'actions': actions,

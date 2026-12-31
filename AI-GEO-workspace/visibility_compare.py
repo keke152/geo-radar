@@ -4,7 +4,7 @@ import unicodedata
 from datetime import datetime, timedelta
 
 from config import PLATFORMS
-from domain import brand_hint, brand_names, normalized_name
+from domain import brand_hint, brand_names, company_names, normalized_name
 from insights import CST, _page_rows, _platform_ids, _report_window, _task_entries, eligibility
 from storage import db, get_meta, set_meta
 
@@ -16,7 +16,7 @@ def _names(values):
 
 
 def _own_names(profile):
-    return _names(brand_names(profile)), _names([profile['company_name'], *profile.get('aliases', [])])
+    return _names(brand_names(profile)), _names(company_names(profile))
 
 
 def _validated(groups, profile):
@@ -41,6 +41,16 @@ def _validated(groups, profile):
         taken.update(_names(words))
         cleaned.append(words)
     return cleaned
+
+
+def project_competitors(conn, profile):
+    """Use one validation rule even after the project names or aliases change."""
+    setting = conn.execute('SELECT value FROM meta WHERE key=?', (META_KEY,)).fetchone()
+    groups = json.loads(setting['value']) if setting else []
+    try:
+        return _validated(groups, profile), ''
+    except ValueError as exc:
+        return groups, str(exc)
 
 
 def save_competitors(groups):
@@ -79,13 +89,9 @@ def comparison_report(*, days=1, channel='web', platform='all', scope='all',
     profile = get_meta('profile')
     brand, company = _own_names(profile)
     with db() as conn:
-        setting = conn.execute('SELECT value FROM meta WHERE key=?', (META_KEY,)).fetchone()
-        groups = json.loads(setting['value']) if setting else []
-        try:
-            _validated(groups, profile)
-        except ValueError as exc:
-            # Profile/alias edits can make a previously valid comparison ambiguous.
-            return {'competitors': groups, 'conflict': str(exc)}
+        groups, conflict = project_competitors(conn, profile)
+        if conflict:
+            return {'competitors': groups, 'conflict': conflict}
         tasks = (dict(row) for row in conn.execute(
             """SELECT id, platform, channel, mode, keyword, prompt, metrics, status, reviewed,
                       created_at, sent_at, answer FROM tasks
